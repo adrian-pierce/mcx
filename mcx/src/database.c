@@ -12,7 +12,6 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <dirent.h>
-#include <errno.h>
 #include <limits.h>
 
 static char db_dir_path[PATH_MAX] = "";
