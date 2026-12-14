@@ -3,10 +3,10 @@
 
 set -eu
 
-NOCONFIRM="${MCX_NOCONFIRM:-0}"
+NOCONFIRM=0
 for arg in "$@"; do
     case "$arg" in
-        --noconfirm) NOCONFIRM=1 ;;
+        --noconfirm|-y) NOCONFIRM=1 ;;
     esac
 done
 
@@ -24,10 +24,13 @@ fi
 cd "$SRCDIR"
 
 curl -LfsS -o linux.tar.xz https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.8.tar.xz
+echo "92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec  runit-2.3.1.tar.gz" | sha256sum -c -
+
 tar -xf linux.tar.xz
 cd linux-7.3.8
 
-curl -LfsS -o .config https://raw.githubusercontent.com/adrian-pierce/mcxPackages/misc/linux_config.x86_64
+curl -LfsS -o .config https://raw.githubusercontent.com/adrian-pierce/mcx/configs/linux_config.x86_64
+echo "8cd138e323903cbed284b44296e2c25905dc99eed8ecc85bf56fd5664e93b8fd  .config" | sha256sum -c -
 
 make olddefconfig
 make -j"$(nproc)"
