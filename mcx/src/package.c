@@ -20,17 +20,9 @@
 #include <limits.h>
 #include <sys/wait.h>
 
-/* Temporary extraction directory for the current install operation. */
 static char *extract_dir = NULL;
 
-/* ------------------------------------------------------------------ */
-/* Version comparison (numeric, not strcmp)                           */
-/* ------------------------------------------------------------------ */
-
-/* Compare two version strings numerically (e.g. "1.10" > "1.9").
- * Returns -1 if a < b, 0 if equal, 1 if a > b. */
-static int pkg_version_compare(const char *a, const char *b)
-{
+static int pkg_version_compare(const char *a, const char *b) {
     const char *pa = a;
     const char *pb = b;
 
@@ -49,7 +41,6 @@ static int pkg_version_compare(const char *a, const char *b)
         if (na < nb) return -1;
         if (na > nb) return 1;
 
-        /* Skip any non-digit separator ('.', '-', etc.) on both sides. */
         if (*pa && !(*pa >= '0' && *pa <= '9')) pa++;
         if (*pb && !(*pb >= '0' && *pb <= '9')) pb++;
     }
@@ -57,15 +48,8 @@ static int pkg_version_compare(const char *a, const char *b)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Helpers                                                            */
-/* ------------------------------------------------------------------ */
-
-/* Flatten a path under install root into a backup-safe filename.
- * e.g. /tmp/mcx_test/usr/lib/libc.so -> usr_lib_libc.so */
 static void pkg_flatten_path(const char *full_path, const char *root,
-                             char *out, size_t out_size)
-{
+                             char *out, size_t out_size) {
     const char *rel = full_path + strlen(root);
     if (*rel == '/') rel++;
     snprintf(out, out_size, "%s", rel);
@@ -74,12 +58,7 @@ static void pkg_flatten_path(const char *full_path, const char *root,
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Hook execution                                                     */
-/* ------------------------------------------------------------------ */
-
-static int pkg_run_hook(const char *hook_name, const char *script)
-{
+static int pkg_run_hook(const char *hook_name, const char *script) {
     if (!script || script[0] == '\0') return 0;
 
     if (!hooks_allowed()) {
@@ -123,24 +102,14 @@ static int pkg_run_hook(const char *hook_name, const char *script)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Validation                                                         */
-/* ------------------------------------------------------------------ */
-
-static int pkg_validate(const char *path)
-{
+static int pkg_validate(const char *path) {
     if (!path) return 0;
     size_t len = strlen(path);
     if (len < 5) return 0;
     return strcmp(path + len - 4, ".mcx") == 0 && fs_file_exists(path);
 }
 
-/* ------------------------------------------------------------------ */
-/* Metadata parsing                                                   */
-/* ------------------------------------------------------------------ */
-
-static int pkg_parse_metadata(const char *extract_dir, pkg_meta_t *meta)
-{
+static int pkg_parse_metadata(const char *extract_dir, pkg_meta_t *meta) {
     char metadata_path[PATH_MAX];
     snprintf(metadata_path, sizeof(metadata_path), "%s/metadata.toml", extract_dir);
 
@@ -192,8 +161,7 @@ static int pkg_parse_metadata(const char *extract_dir, pkg_meta_t *meta)
     return 0;
 }
 
-static void pkg_free_meta(pkg_meta_t *meta)
-{
+static void pkg_free_meta(pkg_meta_t *meta) {
     free(meta->name);
     free(meta->version);
     free(meta->description);
@@ -210,12 +178,7 @@ static void pkg_free_meta(pkg_meta_t *meta)
     memset(meta, 0, sizeof(*meta));
 }
 
-/* ------------------------------------------------------------------ */
-/* Dependency and conflict checking                                   */
-/* ------------------------------------------------------------------ */
-
-static int pkg_check_deps(pkg_meta_t *meta)
-{
+static int pkg_check_deps(pkg_meta_t *meta) {
     for (int i = 0; i < meta->dep_count; i++) {
         if (!db_installed(meta->dependencies[i])) {
             ui_print(COLOR_RED, "Error: dependency not satisfied: %s\n",
@@ -226,8 +189,7 @@ static int pkg_check_deps(pkg_meta_t *meta)
     return 0;
 }
 
-static int pkg_check_conflicts(pkg_meta_t *meta)
-{
+static int pkg_check_conflicts(pkg_meta_t *meta) {
     for (int i = 0; i < meta->conflict_count; i++) {
         if (db_installed(meta->conflicts[i])) {
             ui_print(COLOR_RED, "Error: conflicting package installed: %s\n",
@@ -238,13 +200,8 @@ static int pkg_check_conflicts(pkg_meta_t *meta)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* File installation with tracking                                    */
-/* ------------------------------------------------------------------ */
-
 static int pkg_record_entry(file_entry_t **entries, int *entry_count, int *capacity,
-                            const char *dst)
-{
+                            const char *dst) {
     struct stat st;
     if (lstat(dst, &st) < 0) {
         fprintf(stderr, "Failed to stat %s: %s\n", dst, strerror(errno));
@@ -271,8 +228,7 @@ static int pkg_record_entry(file_entry_t **entries, int *entry_count, int *capac
 
 static int pkg_install_entry(const char *src, const char *dst,
                              file_entry_t **entries, int *entry_count,
-                             int *capacity)
-{
+                             int *capacity) {
     struct stat st;
     if (lstat(src, &st) < 0) {
         fprintf(stderr, "Failed to stat %s: %s\n", src, strerror(errno));
@@ -290,7 +246,7 @@ static int pkg_install_entry(const char *src, const char *dst,
 
         if (symlink(link_target, dst) < 0) {
             if (errno == EEXIST) {
-                /* Destination exists: remove it first, then create the symlink. */
+
                 if (unlink(dst) < 0) {
                     fprintf(stderr, "Failed to remove existing %s for symlink: %s\n",
                             dst, strerror(errno));
@@ -344,9 +300,8 @@ static int pkg_install_entry(const char *src, const char *dst,
         }
         closedir(dp);
         return 0;
-    }
+    } {
 
-    {
         struct stat dst_st;
         if (lstat(dst, &dst_st) == 0 && S_ISLNK(dst_st.st_mode)) {
             fprintf(stderr, "Refusing to install over symlink %s\n", dst);
@@ -362,12 +317,7 @@ static int pkg_install_entry(const char *src, const char *dst,
     return pkg_record_entry(entries, entry_count, capacity, dst);
 }
 
-/* ------------------------------------------------------------------ */
-/* Archive path validation (traversal defense)                        */
-/* ------------------------------------------------------------------ */
-
-static int pkg_is_safe_component(const char *name)
-{
+static int pkg_is_safe_component(const char *name) {
     if (!name || name[0] == '\0') return 0;
     if (strcmp(name, ".") == 0) return 1;
     if (strcmp(name, "..") == 0) return 0;
@@ -378,8 +328,7 @@ static int pkg_is_safe_component(const char *name)
     return 1;
 }
 
-static int pkg_is_safe_path(const char *path)
-{
+static int pkg_is_safe_path(const char *path) {
     if (!path || path[0] == '\0') return 0;
     if (path[0] == '/') return 0;
 
@@ -395,8 +344,7 @@ static int pkg_is_safe_path(const char *path)
     return 1;
 }
 
-static int pkg_validate_archive(const char *archive_path)
-{
+static int pkg_validate_archive(const char *archive_path) {
     int pipefd[2];
     if (pipe(pipefd) < 0) {
         fprintf(stderr, "Failed to create pipe for archive validation\n");
@@ -420,7 +368,6 @@ static int pkg_validate_archive(const char *archive_path)
         _exit(127);
     }
 
-    /* Archive safety limits */
     #define MAX_ARCHIVE_MEMBERS 10000
     #define MAX_ARCHIVE_OUTPUT (10 * 1024 * 1024)
 
@@ -447,7 +394,6 @@ static int pkg_validate_archive(const char *archive_path)
         if (n == 0) break;
         len += (size_t)n;
 
-        /* Reject archives whose listing is absurdly large (zip bomb) */
         if (len > MAX_ARCHIVE_OUTPUT) {
             free(buf);
             close(pipefd[0]);
@@ -502,12 +448,7 @@ static int pkg_validate_archive(const char *archive_path)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Cleanup                                                            */
-/* ------------------------------------------------------------------ */
-
-static void pkg_cleanup(void)
-{
+static void pkg_cleanup(void) {
     if (extract_dir && fs_dir_exists(extract_dir)) {
         fs_remove_directory(extract_dir);
         free(extract_dir);
@@ -515,12 +456,7 @@ static void pkg_cleanup(void)
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Core install logic                                                 */
-/* ------------------------------------------------------------------ */
-
-int pkg_do_install(const char *archive_path)
-{
+int pkg_do_install(const char *archive_path) {
     if (!pkg_validate(archive_path)) {
         ui_print(COLOR_RED, "Invalid or missing .mcx archive: %s\n", archive_path);
         return -1;
@@ -535,10 +471,6 @@ int pkg_do_install(const char *archive_path)
     if (!tmp) { perror("mkdtemp"); return -1; }
     extract_dir = mem_strdup(tmp);
 
-    /* Extract archive. Path validation (pkg_validate_archive) is the real
- * defense against malicious archives; sandboxing tar here breaks as root
- * because mkdtemp creates 0700 root:root and tar (dropped to nobody)
- * cannot chdir into it. */
     char *argv[] = { "tar", "-I", "zstd", "-xf",
                      (char *)archive_path, "-C",
                      (char *)extract_dir, NULL };
@@ -706,7 +638,7 @@ int pkg_do_install(const char *archive_path)
     closedir(dp);
 
     if (!install_failed) {
-        /* Build comma-separated dependency list for the database record. */
+
         char *depends_str = NULL;
         if (meta.dep_count > 0) {
             size_t dlen = 0;
@@ -762,12 +694,7 @@ int pkg_do_install(const char *archive_path)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Public install (resolve filename from repository)                  */
-/* ------------------------------------------------------------------ */
-
-int mcx_install(const char *name, int noconf)
-{
+int mcx_install(const char *name, int noconf) {
     repo_list_t *list = repo_list();
     int idx = repo_find(name);
     if (idx < 0) {
@@ -775,7 +702,6 @@ int mcx_install(const char *name, int noconf)
         return -1;
     }
 
-    /* Skip everything if already installed: no download, no SHA-256, no prompt. */
     if (db_installed(name)) {
         ui_print(COLOR_GREEN, "Package %s is already installed (%s-%d)\n",
                  name, list->packages[idx].version, list->packages[idx].release);
@@ -816,7 +742,6 @@ int mcx_install(const char *name, int noconf)
             snprintf(url, sizeof(url), "%s/packages/%s",
                      repo_url(), filename);
 
-            /* Download in a sandbox to limit blast radius from malicious repos. */
             char *argv[] = { "curl", "-L", "-s", "-o",
                              (char *)cached_path, (char *)url, NULL };
             if (exec_run_sandboxed(argv) != 0) {
@@ -840,9 +765,7 @@ int mcx_install(const char *name, int noconf)
             }
             ui_print(COLOR_GREEN, "  SHA-256 verified\n");
         } else {
-            /* SHA-256 verification is mandatory when the repository provides
-             * a hash. If we cannot verify (sha256sum missing, command failed),
-             * refuse to install rather than risk installing unverified code. */
+
             ui_print(COLOR_RED, "Error: SHA-256 verification unavailable for %s\n", filename);
             if (archive_path == cached_path) unlink(cached_path);
             return -1;
@@ -857,12 +780,7 @@ int mcx_install(const char *name, int noconf)
     return pkg_do_install(archive_path);
 }
 
-/* ------------------------------------------------------------------ */
-/* Removal with hooks, transaction, and modification checks           */
-/* ------------------------------------------------------------------ */
-
-int mcx_remove(const char *name, int noconf)
-{
+int mcx_remove(const char *name, int noconf) {
     if (!db_installed(name)) {
         ui_print(COLOR_RED, "Error: package %s is not installed\n", name);
         return -1;
@@ -873,8 +791,6 @@ int mcx_remove(const char *name, int noconf)
         return -1;
     }
 
-    /* Reverse-dependency check: refuse to remove if another installed
-     * package depends on this one. */
     char *dependents = db_get_dependents(name);
     if (dependents) {
         ui_print(COLOR_RED, "Error: cannot remove %s; required by installed package(s): %s\n",
@@ -940,9 +856,7 @@ int mcx_remove(const char *name, int noconf)
 
             struct stat st;
             if (lstat(full_path, &st) == 0) {
-                /* Only check mtime/ownership/mode for non-directories.
-                 * Directories have their mtime updated when children are
-                 * removed, so they'd always appear "modified". */
+
                 if (!S_ISDIR(st.st_mode) && !entries[i].is_symlink) {
                     if (st.st_mtim.tv_sec != entries[i].mtime ||
                         st.st_mtim.tv_nsec != entries[i].mtime_nsec) {
@@ -1005,12 +919,7 @@ int mcx_remove(const char *name, int noconf)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Query                                                              */
-/* ------------------------------------------------------------------ */
-
-int mcx_query(const char *name)
-{
+int mcx_query(const char *name) {
     if (!db_installed(name)) {
         ui_print(COLOR_RED, "Error: package %s is not installed\n", name);
         return -1;
@@ -1030,12 +939,7 @@ int mcx_query(const char *name)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* List files                                                         */
-/* ------------------------------------------------------------------ */
-
-int mcx_files(const char *name)
-{
+int mcx_files(const char *name) {
     if (!db_installed(name)) {
         ui_print(COLOR_RED, "Error: package %s is not installed\n", name);
         return -1;
@@ -1052,12 +956,7 @@ int mcx_files(const char *name)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Query owner                                                        */
-/* ------------------------------------------------------------------ */
-
-int mcx_owns(const char *path)
-{
+int mcx_owns(const char *path) {
     char *owner = db_owner(path);
     if (!owner) {
         printf("No package owns %s\n", path);
@@ -1069,12 +968,7 @@ int mcx_owns(const char *path)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Search                                                             */
-/* ------------------------------------------------------------------ */
-
-int mcx_search(const char *name)
-{
+int mcx_search(const char *name) {
     repo_list_t *list = repo_list();
     int idx = repo_find(name);
     if (idx < 0) {
@@ -1096,12 +990,7 @@ int mcx_search(const char *name)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Update all installed packages                                      */
-/* ------------------------------------------------------------------ */
-
-int mcx_update(void)
-{
+int mcx_update(void) {
     ui_print(COLOR_BLUE, "Updating repository...\n");
     if (!repo_init(NULL)) {
         ui_print(COLOR_YELLOW, "Warning: failed to refresh repository configuration\n");
@@ -1149,8 +1038,6 @@ int mcx_update(void)
             "  %s: updating %s-%d -> %s-%d\n",
             name, cur_version, cur_release, rpkg->version, rpkg->release);
 
-        /* Save old package record BEFORE removing, so we can restore
-         * if the install fails. */
         char pkg_path[PATH_MAX];
         snprintf(pkg_path, sizeof(pkg_path), "%s/installed/%s", db_dir(), name);
         char *old_record = fs_read_file(pkg_path);
@@ -1159,8 +1046,6 @@ int mcx_update(void)
         snprintf(files_path, sizeof(files_path), "%s/files/%s", db_dir(), name);
         char *old_files = fs_read_file(files_path);
 
-        /* Save the remove transaction journal so we can restore it if
-         * the install fails (mcx_install's db_tx_begin truncates it). */
         char journal_path[PATH_MAX];
         snprintf(journal_path, sizeof(journal_path), "%s/tx/journal", db_dir());
         char *old_journal = fs_read_file(journal_path);
@@ -1175,7 +1060,7 @@ int mcx_update(void)
 
         if (mcx_install(name, 0) != 0) {
             ui_print(COLOR_RED, "Warning: failed to install updated %s\n", name);
-            /* Restore the remove journal and force-rollback to recover files. */
+
             if (old_journal) {
                 fs_write_file(journal_path, old_journal);
                 free(old_journal);
@@ -1208,21 +1093,11 @@ int mcx_update(void)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Rollback                                                           */
-/* ------------------------------------------------------------------ */
-
-int mcx_rollback(void)
-{
+int mcx_rollback(void) {
     return db_tx_rollback();
 }
 
-/* ------------------------------------------------------------------ */
-/* Clean package cache                                                */
-/* ------------------------------------------------------------------ */
-
-int mcx_clean(void)
-{
+int mcx_clean(void) {
     const char *cache_dir = cfg_cache_dir();
 
     DIR *dp = opendir(cache_dir);
@@ -1249,15 +1124,8 @@ int mcx_clean(void)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Build a .mcx package from a shell script (mcx build)               */
-/* ------------------------------------------------------------------ */
-
 #define BWRAP_MAX_ARGS 256
 
-/* Append to bwrap_argv, bailing out cleanly if we run out of room.
- * Reserves the last slot for the terminating NULL, so bi never reaches
- * BWRAP_MAX_ARGS. The bounds check runs BEFORE each write. */
 #define BWRAP_APPEND(arg) do {                                   \
     if (bi >= BWRAP_MAX_ARGS - 1) {                              \
         fprintf(stderr, "Error: bwrap argument list too long.\n"); \
@@ -1266,11 +1134,7 @@ int mcx_clean(void)
     bwrap_argv[bi++] = (char *)(arg);                            \
 } while (0)
 
-/* Search PATH for an executable named "bwrap". access("bwrap", X_OK) does
- * NOT search PATH, so we do it manually — avoids running bwrap --version
- * (which prints to stdout on every build). */
-static int bwrap_available(void)
-{
+static int bwrap_available(void) {
     const char *path = getenv("PATH");
     if (!path) path = "/usr/bin:/bin";
 
@@ -1294,11 +1158,7 @@ static int bwrap_available(void)
     return found;
 }
 
-/* Parse a bare (unquoted) TOML value: "key = value" on its own line.
- * Leading whitespace is allowed before the key. Trailing whitespace on the
- * value is trimmed. Returns a malloc'd string, or NULL if not found. */
-static char *toml_parse_bare_value(const char *toml, const char *key)
-{
+static char *toml_parse_bare_value(const char *toml, const char *key) {
     size_t keylen = strlen(key);
     const char *p = toml;
 
@@ -1310,7 +1170,7 @@ static char *toml_parse_bare_value(const char *toml, const char *key)
             if (*eq == '=') {
                 eq++;
                 while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
-                /* Find the end of the value (end of line or end of string). */
+
                 const char *end = eq;
                 while (*end && *end != '\n') end++;
                 size_t vlen = (size_t)(end - eq);
@@ -1318,7 +1178,7 @@ static char *toml_parse_bare_value(const char *toml, const char *key)
                 if (val) {
                     memcpy(val, eq, vlen);
                     val[vlen] = '\0';
-                    /* Trim trailing whitespace. */
+
                     while (vlen > 0 &&
                            (val[vlen - 1] == ' ' || val[vlen - 1] == '\t' ||
                             val[vlen - 1] == '\n' || val[vlen - 1] == '\r'))
@@ -1334,9 +1194,8 @@ static char *toml_parse_bare_value(const char *toml, const char *key)
 }
 
 int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
-              int add_to_repo, const char *work_dir_override, int noconf)
-{
-    /* 1. Resolve script to an absolute path. */
+              int add_to_repo, const char *work_dir_override, int noconf) {
+
     char script_abs[PATH_MAX];
     if (realpath(script_path, script_abs) == NULL) {
         fprintf(stderr, "Error: cannot resolve script path '%s': %s\n",
@@ -1347,22 +1206,18 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     const char *script_basename = strrchr(script_abs, '/');
     script_basename = script_basename ? script_basename + 1 : script_abs;
 
-    /* Refuse directories — realpath succeeds for them but fs_copy_file fails
-     * with EISDIR, giving a confusing "cannot copy script" error. */
     if (fs_dir_exists(script_abs)) {
         fprintf(stderr, "Error: '%s' is a directory, not a script file.\n",
                 script_path);
         return -1;
     }
 
-    /* Directory containing the .sh file — where the .mcx will be written. */
     char script_dir[PATH_MAX];
     strncpy(script_dir, script_abs, sizeof(script_dir) - 1);
     script_dir[sizeof(script_dir) - 1] = '\0';
     char *last_slash = strrchr(script_dir, '/');
     if (last_slash) *last_slash = '\0';
 
-    /* 2. Check bwrap availability (unless --no-sandbox). */
     if (!no_sandbox) {
         if (!bwrap_available()) {
             fprintf(stderr,
@@ -1375,7 +1230,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         }
     }
 
-    /* 3. Determine the work directory base. */
     char work_base[PATH_MAX * 2];
     if (work_dir_override) {
         strncpy(work_base, work_dir_override, sizeof(work_base) - 1);
@@ -1398,8 +1252,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         return -1;
     }
 
-    /* Resolve to an absolute path. bwrap rejects relative --bind paths,
-     * and the work base feeds --bind for SRCDIR/PKGDIR. */
     char work_base_abs[PATH_MAX * 2];
     if (realpath(work_base, work_base_abs) == NULL) {
         fprintf(stderr, "Error: cannot resolve work directory '%s': %s\n",
@@ -1410,7 +1262,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     strncpy(work_base, work_base_abs, sizeof(work_base) - 1);
     work_base[sizeof(work_base) - 1] = '\0';
 
-    /* 4. Create mkdtemp work directories under work_base. */
     char srcdir_template[PATH_MAX * 2];
     snprintf(srcdir_template, sizeof(srcdir_template),
              "%s/mcx_build_src_XXXXXX", work_base);
@@ -1430,9 +1281,8 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         return -1;
     }
 
-    int ret = -1; /* assume failure until we succeed */
+    int ret = -1;
 
-    /* 5. Copy the script into SRCDIR so bwrap can see it at /src/<basename>. */
     char src_script_path[PATH_MAX];
     snprintf(src_script_path, sizeof(src_script_path), "%s/%s", srcdir, script_basename);
     if (fs_copy_file(script_abs, src_script_path) < 0) {
@@ -1441,11 +1291,8 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         goto build_cleanup;
     }
 
-    /* 6. Run the script inside bwrap (or directly with --no-sandbox). */
     if (no_sandbox) {
-        /* Run on the host with SRCDIR/PKGDIR in the environment.
-         * chdir to $SRCDIR so the script's relative paths resolve there,
-         * matching the sandbox path's --chdir /src. */
+
         setenv("SRCDIR", srcdir, 1);
         setenv("PKGDIR", pkgdir, 1);
 
@@ -1460,12 +1307,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
             goto build_cleanup;
         }
 
-        /* Execute the script with /bin/sh and separate argv elements.
-         * No sh -c, so spaces in the filename are fine. /bin/sh <file>
-         * ignores the shebang line, so scripts must be POSIX sh
-         * (see mcxBuilder.txt section 4). We run the copy from $SRCDIR
-         * so the script behaves identically inside and outside the sandbox.
-         * When -y is passed, forward --noconfirm to the script. */
         char *sh_argv[4];
         int sh_argc = 0;
         sh_argv[sh_argc++] = "/bin/sh";
@@ -1481,13 +1322,12 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         }
         chdir(orig_dir);
     } else {
-        /* Run inside the bwrap sandbox. */
+
         char *bwrap_argv[BWRAP_MAX_ARGS];
         int bi = 0;
 
         bwrap_argv[bi++] = "bwrap";
 
-        /* Read-only system binds (only include paths that exist on the host). */
         const char *ro_binds[][2] = {
             { "/usr", "/usr" },
             { "/lib", "/lib" },
@@ -1507,14 +1347,13 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
             { "/etc/localtime", "/etc/localtime" },
         };
         for (size_t i = 0; i < sizeof(ro_binds) / sizeof(ro_binds[0]); i++) {
-            /* Skip bind sources that don't exist on this host. */
+
             if (access(ro_binds[i][0], F_OK) != 0) continue;
             BWRAP_APPEND("--ro-bind");
             BWRAP_APPEND((char *)ro_binds[i][0]);
             BWRAP_APPEND((char *)ro_binds[i][1]);
         }
 
-        /* Writable binds: SRCDIR -> /src, PKGDIR -> /pkg. */
         BWRAP_APPEND("--bind");
         BWRAP_APPEND(srcdir);
         BWRAP_APPEND("/src");
@@ -1522,7 +1361,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         BWRAP_APPEND(pkgdir);
         BWRAP_APPEND("/pkg");
 
-        /* Devices and filesystems. */
         BWRAP_APPEND("--dev");
         BWRAP_APPEND("/dev");
         BWRAP_APPEND("--proc");
@@ -1530,14 +1368,10 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         BWRAP_APPEND("--tmpfs");
         BWRAP_APPEND("/tmp");
 
-        /* Namespace isolation and working directory.
-         * --die-with-parent: Ctrl-C on mcx build kills the sandbox
-         * instead of leaving it running until the script exits. */
         BWRAP_APPEND("--die-with-parent");
         BWRAP_APPEND("--chdir");
         BWRAP_APPEND("/src");
-        /* --uid 0 --gid 0: root-inside, unprivileged-outside (matches Flatpak).
-         * Without these, file ownership inside the sandbox can be surprising. */
+
         BWRAP_APPEND("--uid");
         BWRAP_APPEND("0");
         BWRAP_APPEND("--gid");
@@ -1548,7 +1382,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         BWRAP_APPEND("--unshare-uts");
         BWRAP_APPEND("--share-net");
 
-        /* Environment variables visible inside the sandbox. */
         BWRAP_APPEND("--setenv");
         BWRAP_APPEND("HOME");
         BWRAP_APPEND("/src");
@@ -1559,11 +1392,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         BWRAP_APPEND("PKGDIR");
         BWRAP_APPEND("/pkg");
 
-        /* The build script to execute.
-         * Separate argv elements (no sh -c): spaces in the filename are fine.
-         * /bin/sh <file> ignores the shebang line, so scripts must be POSIX sh
-         * (see mcxBuilder.txt section 4).
-         * When -y is passed, forward --noconfirm to the script. */
         char sandbox_script_path[PATH_MAX];
         snprintf(sandbox_script_path, sizeof(sandbox_script_path), "/src/%s", script_basename);
         BWRAP_APPEND("/bin/sh");
@@ -1587,7 +1415,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         }
     }
 
-    /* 7. Validate that $PKGDIR/metadata.toml exists with name, version, release. */
     char metadata_path[PATH_MAX];
     snprintf(metadata_path, sizeof(metadata_path), "%s/metadata.toml", pkgdir);
 
@@ -1607,7 +1434,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     char *pkg_version = toml_get_string(metadata, "version");
     char *release_str = toml_get_string(metadata, "release");
 
-    /* release and version may be unquoted in TOML; fall back to manual parse. */
     if (!release_str)
         release_str = toml_parse_bare_value(metadata, "release");
     if (!pkg_version)
@@ -1625,7 +1451,7 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     }
 
     int release = atoi(release_str);
-    /* Validate release is a non-negative integer. */
+
     for (const char *r = release_str; *r; r++) {
         if (*r < '0' || *r > '9') {
             fprintf(stderr,
@@ -1641,7 +1467,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     free(release_str);
     free(metadata);
 
-    /* 8. Create payload/ and move everything except metadata.toml into it. */
     char payload_dir[PATH_MAX];
     snprintf(payload_dir, sizeof(payload_dir), "%s/payload", pkgdir);
     if (fs_mkdir_p(payload_dir, 0755) < 0) {
@@ -1675,8 +1500,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         closedir(dp);
     }
 
-    /* 9. Package: tar --zstd --owner=root --group=root --mtime=@0
-     *    -cf out.mcx metadata.toml payload/   (run from $PKGDIR). */
     char build_cwd[PATH_MAX];
     if (!getcwd(build_cwd, sizeof(build_cwd))) {
         fprintf(stderr, "Error: getcwd failed: %s\n", strerror(errno));
@@ -1711,7 +1534,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
 
     chdir(build_cwd);
 
-    /* 10. Write the .mcx next to the .sh file. */
     char output_path[PATH_MAX * 2];
     snprintf(output_path, sizeof(output_path), "%s/%s-%s-%d.mcx",
              script_dir, pkg_name, pkg_version, release);
@@ -1719,8 +1541,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     char built_path[PATH_MAX];
     snprintf(built_path, sizeof(built_path), "%s/out.mcx", pkgdir);
 
-    /* Only remove a pre-existing .mcx if it wasn't there before this build,
-     * so we don't delete a valid package from a previous run on copy failure. */
     int output_existed = fs_file_exists(output_path);
     if (fs_copy_file(built_path, output_path) < 0) {
         fprintf(stderr, "Error: cannot write output package: %s\n",
@@ -1732,7 +1552,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         goto build_cleanup;
     }
 
-    /* 11. Print sha256. */
     char hash[65];
     if (sha256_file(output_path, hash, sizeof(hash)) == 0) {
         ui_print(COLOR_GREEN, "Successfully built %s\n", output_path);
@@ -1741,15 +1560,12 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         ui_print(COLOR_GREEN, "Successfully built %s\n", output_path);
     }
 
-    /* 12. --add-to-repo: append to repository.toml and copy to packages/. */
     if (add_to_repo) {
         char repo_path[PATH_MAX * 2];
         snprintf(repo_path, sizeof(repo_path), "%s/repository.toml", script_dir);
 
         char *repo_content = fs_read_file(repo_path);
 
-        /* Skip if [[pkg_name]] already exists — avoids dead duplicate entries
-         * on rebuild (repo_find returns the first match). */
         int repo_has_entry = 0;
         if (repo_content) {
             char entry_marker[256];
@@ -1786,7 +1602,6 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         }
         if (repo_content) free(repo_content);
 
-        /* Copy .mcx into packages/. */
         char packages_dir[PATH_MAX * 2];
         snprintf(packages_dir, sizeof(packages_dir), "%s/packages", script_dir);
         fs_mkdir_p(packages_dir, 0755);
@@ -1810,8 +1625,7 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     ret = 0;
 
 build_cleanup:
-    /* Clear SRCDIR/PKGDIR so they don't leak into the caller's environment
-     * on either success or failure (no-sandbox path set them via setenv). */
+
     unsetenv("SRCDIR");
     unsetenv("PKGDIR");
 

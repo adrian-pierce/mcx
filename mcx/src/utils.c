@@ -21,49 +21,35 @@
 #include <pwd.h>
 #include <grp.h>
 
-/* ================================================================== */
-/* Memory helpers                                                     */
-/* ================================================================== */
-
-void *mem_alloc(size_t size)
-{
+void *mem_alloc(size_t size) {
     void *ptr = malloc(size);
     if (!ptr) { perror("malloc"); return NULL; }
     return ptr;
 }
 
-void *mem_realloc(void *ptr, size_t size)
-{
+void *mem_realloc(void *ptr, size_t size) {
     void *new_ptr = realloc(ptr, size);
     if (!new_ptr) { perror("realloc"); return NULL; }
     return new_ptr;
 }
 
-char *mem_strdup(const char *s)
-{
+char *mem_strdup(const char *s) {
     char *dup = strdup(s);
     if (!dup) { perror("strdup"); return NULL; }
     return dup;
 }
 
-/* ================================================================== */
-/* Install root / cache directory                                     */
-/* ================================================================== */
-
 static char install_root[PATH_MAX] = "/";
 static char cache_dir[PATH_MAX * 2] = "";
 
-const char *cfg_root(void)
-{
+const char *cfg_root(void) {
     return install_root;
 }
 
-void cfg_set_root(const char *root)
-{
+void cfg_set_root(const char *root) {
     strncpy(install_root, root, sizeof(install_root) - 1);
     install_root[sizeof(install_root) - 1] = '\0';
 
-    /* Drop trailing slash (except for the root "/"). */
     size_t len = strlen(install_root);
     if (len > 1 && install_root[len - 1] == '/') {
         install_root[len - 1] = '\0';
@@ -72,8 +58,7 @@ void cfg_set_root(const char *root)
     cache_dir[0] = '\0';
 }
 
-const char *cfg_cache_dir(void)
-{
+const char *cfg_cache_dir(void) {
     if (cache_dir[0] == '\0') {
         snprintf(cache_dir, sizeof(cache_dir), "%s/var/cache/mcx", install_root);
         fs_mkdir_p(cache_dir, 0755);
@@ -81,32 +66,19 @@ const char *cfg_cache_dir(void)
     return cache_dir;
 }
 
-/* ================================================================== */
-/* Hook control                                                       */
-/* ================================================================== */
-
 static int allow_hooks = 0;
 
-int hooks_allowed(void)
-{
+int hooks_allowed(void) {
     return allow_hooks;
 }
 
-void set_allow_hooks(int allowed)
-{
+void set_allow_hooks(int allowed) {
     allow_hooks = allowed ? 1 : 0;
 }
 
-/* ================================================================== */
-/* Repository configuration                                           */
-/* ================================================================== */
-
 static char repo_url_override[1024] = "";
 
-/* Parse a simple key = "value" line from a config file.
- * Returns a copy of the value (caller frees), or NULL if not found. */
-static char *config_get_string(const char *content, const char *key)
-{
+static char *config_get_string(const char *content, const char *key) {
     const char *p = content;
     size_t keylen = strlen(key);
 
@@ -140,14 +112,13 @@ static char *config_get_string(const char *content, const char *key)
     return NULL;
 }
 
-int cfg_load_repo_config(const char *root)
-{
+int cfg_load_repo_config(const char *root) {
     char config_path[PATH_MAX];
     snprintf(config_path, sizeof(config_path), "%s/etc/mcx.conf", root);
 
     char *content = fs_read_file(config_path);
     if (!content) {
-        /* Config file not present is not an error. */
+
         return 0;
     }
 
@@ -158,7 +129,6 @@ int cfg_load_repo_config(const char *root)
         return 0;
     }
 
-    /* Enforce HTTPS-only transport. */
     if (strncmp(url, "https://", 8) != 0) {
         fprintf(stderr, "Error: repo URL must use https://, got: %s\n", url);
         free(url);
@@ -170,26 +140,19 @@ int cfg_load_repo_config(const char *root)
     return 0;
 }
 
-const char *cfg_repo_url(void)
-{
+const char *cfg_repo_url(void) {
     if (repo_url_override[0] != '\0') {
         return repo_url_override;
     }
     return "https://github.com/adrian-pierce/mcxPackages";
 }
 
-void cfg_set_repo_url(const char *url)
-{
+void cfg_set_repo_url(const char *url) {
     strncpy(repo_url_override, url, sizeof(repo_url_override) - 1);
     repo_url_override[sizeof(repo_url_override) - 1] = '\0';
 }
 
-/* ================================================================== */
-/* Safe process execution (no shell, no injection)                    */
-/* ================================================================== */
-
-int exec_run(char *const argv[])
-{
+int exec_run(char *const argv[]) {
     if (!argv || !argv[0]) return -1;
 
     pid_t pid = fork();
@@ -213,27 +176,16 @@ int exec_run(char *const argv[])
     return -1;
 }
 
-/* ================================================================== */
-/* Sandboxed process execution                                        */
-/* ================================================================== */
-
-/* Run a child process with restricted privileges and resources.
- * Drops to nobody/nogroup and sets rlimits to limit the blast radius
- * of untrusted hook scripts. */
-int exec_run_sandboxed(char *const argv[])
-{
+int exec_run_sandboxed(char *const argv[]) {
     if (!argv || !argv[0]) return -1;
 
     pid_t pid = fork();
     if (pid < 0) { perror("fork"); return -1; }
 
     if (pid == 0) {
-        /* Best-effort: drop supplementary groups (requires privileges). */
+
         setgroups(0, NULL);
 
-        /* Best-effort: drop to nobody/nogroup (requires privileges).
-         * When running as an unprivileged user, these calls simply fail
-         * and we continue with resource limits only. */
         struct passwd *pw = getpwnam("nobody");
         if (pw) {
             setgid(pw->pw_gid);
@@ -243,33 +195,24 @@ int exec_run_sandboxed(char *const argv[])
             setuid(65534);
         }
 
-        /* Resource limits to constrain the sandboxed process.
-         * These can be set by any process on itself. */
         struct rlimit rl;
 
-        /* Address space: cap at 128 MB. */
         rl.rlim_cur = 128 * 1024 * 1024;
         rl.rlim_max = 128 * 1024 * 1024;
         setrlimit(RLIMIT_AS, &rl);
 
-        /* File size: cap at 16 MB. */
         rl.rlim_cur = 16 * 1024 * 1024;
         rl.rlim_max = 16 * 1024 * 1024;
         setrlimit(RLIMIT_FSIZE, &rl);
 
-        /* Open file descriptors: cap at 64. */
         rl.rlim_cur = 64;
         rl.rlim_max = 64;
         setrlimit(RLIMIT_NOFILE, &rl);
 
-        /* Max processes: not limited (shell scripts need to fork). */
-
-        /* Core dumps disabled. */
         rl.rlim_cur = 0;
         rl.rlim_max = 0;
         setrlimit(RLIMIT_CORE, &rl);
 
-        /* Restrictive umask. */
         umask(0077);
 
         execvp(argv[0], argv);
@@ -289,12 +232,7 @@ int exec_run_sandboxed(char *const argv[])
     return -1;
 }
 
-/* ================================================================== */
-/* SHA-256 file verification                                          */
-/* ================================================================== */
-
-int sha256_file(const char *path, char *out, size_t out_size)
-{
+int sha256_file(const char *path, char *out, size_t out_size) {
     if (!path || out_size < 65) return -1;
 
     int pipefd[2];
@@ -337,32 +275,17 @@ int sha256_file(const char *path, char *out, size_t out_size)
     return 0;
 }
 
-/* ================================================================== */
-/* Version                                                            */
-/* ================================================================== */
-
-const char *mcx_version(void)
-{
+const char *mcx_version(void) {
     return "mcx 1.0.0";
 }
 
-/* ================================================================== */
-/* String utilities                                                   */
-/* ================================================================== */
-
-void str_free_array(char **arr, int count)
-{
+void str_free_array(char **arr, int count) {
     if (!arr) return;
     for (int i = 0; i < count; i++) free(arr[i]);
     free(arr);
 }
 
-/* ================================================================== */
-/* Colored output and confirmation                                    */
-/* ================================================================== */
-
-void ui_print(const char *color, const char *fmt, ...)
-{
+void ui_print(const char *color, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     printf("%s", color);
@@ -372,8 +295,7 @@ void ui_print(const char *color, const char *fmt, ...)
     fflush(stdout);
 }
 
-int ui_confirm(const char *prompt)
-{
+int ui_confirm(const char *prompt) {
     printf("%s%s%s [%sy%s/%sN%s]: ", COLOR_BOLD, COLOR_CYAN, prompt,
            COLOR_GREEN, COLOR_RESET, COLOR_RED, COLOR_RESET);
     fflush(stdout);

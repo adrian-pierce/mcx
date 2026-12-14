@@ -11,17 +11,7 @@
 
 static repo_list_t repo_pkgs;
 
-/* ------------------------------------------------------------------ */
-/* TOML parsing for repository.toml                                   */
-/* Format:                                                            */
-/*   [[pkgname]]                                                      */
-/*   version = "1.2.3"                                                */
-/*   release = 1                                                      */
-/*   sha256 = "..."                                                   */
-/* ------------------------------------------------------------------ */
-
-static char *trim_quotes(char *s)
-{
+static char *trim_quotes(char *s) {
     size_t len = strlen(s);
     if (len >= 2 && ((s[0] == '"' && s[len - 1] == '"') ||
                      (s[0] == '\'' && s[len - 1] == '\''))) {
@@ -31,8 +21,7 @@ static char *trim_quotes(char *s)
     return s;
 }
 
-bool repo_init(const char *config_path)
-{
+bool repo_init(const char *config_path) {
     const char *path = config_path ? config_path : "./repository.toml";
 
     char *content = fs_read_file(path);
@@ -138,18 +127,15 @@ bool repo_init(const char *config_path)
     return true;
 }
 
-const char *repo_url(void)
-{
+const char *repo_url(void) {
     return cfg_repo_url();
 }
 
-repo_list_t *repo_list(void)
-{
+repo_list_t *repo_list(void) {
     return &repo_pkgs;
 }
 
-int repo_find(const char *name)
-{
+int repo_find(const char *name) {
     for (int i = 0; i < repo_pkgs.count; i++) {
         if (strcmp(repo_pkgs.packages[i].name, name) == 0) {
             return i;
@@ -158,8 +144,7 @@ int repo_find(const char *name)
     return -1;
 }
 
-void repo_free(repo_list_t *list)
-{
+void repo_free(repo_list_t *list) {
     (void)list;
     for (int i = 0; i < repo_pkgs.count; i++) {
         free(repo_pkgs.packages[i].name);
@@ -171,7 +156,6 @@ void repo_free(repo_list_t *list)
     repo_pkgs.count = 0;
 }
 
-void repo_cleanup(void)
-{
+void repo_cleanup(void) {
     repo_free(&repo_pkgs);
 }

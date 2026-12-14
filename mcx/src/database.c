@@ -17,26 +17,15 @@
 
 static char db_dir_path[PATH_MAX] = "";
 
-/* ------------------------------------------------------------------ */
-/* Path helpers                                                       */
-/* ------------------------------------------------------------------ */
-
-static void db_pkg_path(char *buf, size_t size, const char *name)
-{
+static void db_pkg_path(char *buf, size_t size, const char *name) {
     snprintf(buf, size, "%s/installed/%s", db_dir_path, name);
 }
 
-static void db_files_path(char *buf, size_t size, const char *name)
-{
+static void db_files_path(char *buf, size_t size, const char *name) {
     snprintf(buf, size, "%s/files/%s", db_dir_path, name);
 }
 
-/* ------------------------------------------------------------------ */
-/* Initialization                                                     */
-/* ------------------------------------------------------------------ */
-
-int db_init(const char *root)
-{
+int db_init(const char *root) {
     snprintf(db_dir_path, sizeof(db_dir_path), "%s/var/lib/mcx", root);
 
     char installed_dir[PATH_MAX];
@@ -62,30 +51,20 @@ int db_init(const char *root)
     return 0;
 }
 
-const char *db_dir(void)
-{
+const char *db_dir(void) {
     return db_dir_path;
 }
 
-/* ------------------------------------------------------------------ */
-/* Package recording                                                  */
-/* ------------------------------------------------------------------ */
-
-/* Append formatted text to a dynamically growing buffer.
- * Returns 0 on success, -1 on allocation failure.
- * Handles snprintf truncation by growing the buffer and retrying. */
 static int db_appendf(char **buf, size_t *len, size_t *cap, const char *fmt, ...);
 
 int db_install_record(const char *name, const char *version, int release,
                       const file_entry_t *entries, int count,
                       const char *pre_install, const char *post_install,
                       const char *pre_remove, const char *post_remove,
-                      const char *depends)
-{
+                      const char *depends) {
     char pkg_path[PATH_MAX];
     db_pkg_path(pkg_path, sizeof(pkg_path), name);
 
-    /* Build package record with dynamic buffer (no silent truncation). */
     size_t cap = 4096;
     size_t len = 0;
     char *content = mem_alloc(cap);
@@ -140,9 +119,6 @@ int db_install_record(const char *name, const char *version, int release,
     char files_path[PATH_MAX];
     db_files_path(files_path, sizeof(files_path), name);
 
-    /* Build file manifest with dynamic buffer (no silent truncation).
-     * Format: mode|uid|gid|mtime|mtime_nsec|is_symlink|path
-     * Path is last so pipe characters in filenames are safe. */
     cap = 4096;
     len = 0;
     char *manifest = mem_alloc(cap);
@@ -169,8 +145,7 @@ int db_install_record(const char *name, const char *version, int release,
     return 0;
 }
 
-int db_remove_record(const char *name)
-{
+int db_remove_record(const char *name) {
     char pkg_path[PATH_MAX];
     db_pkg_path(pkg_path, sizeof(pkg_path), name);
     unlink(pkg_path);
@@ -182,16 +157,14 @@ int db_remove_record(const char *name)
     return 0;
 }
 
-int db_installed(const char *name)
-{
+int db_installed(const char *name) {
     char pkg_path[PATH_MAX];
     db_pkg_path(pkg_path, sizeof(pkg_path), name);
     return fs_file_exists(pkg_path);
 }
 
 bool db_version(const char *name, char *version_out, size_t vsize,
-                int *release_out)
-{
+                int *release_out) {
     char pkg_path[PATH_MAX];
     db_pkg_path(pkg_path, sizeof(pkg_path), name);
 
@@ -206,8 +179,6 @@ bool db_version(const char *name, char *version_out, size_t vsize,
     while (*p) {
         while (*p && *p != '\n' && (*p == ' ' || *p == '\t')) p++;
 
-        /* Track triple-quoted hook bodies so we don't mistake
-         * version=/release= lines inside them for package metadata. */
         if (!in_triple_quote) {
             if ((strncmp(p, "pre-install = \"\"\"", 17) == 0 ||
                  strncmp(p, "post-install = \"\"\"", 18) == 0 ||
@@ -255,11 +226,7 @@ bool db_version(const char *name, char *version_out, size_t vsize,
     return found_ver && found_rel;
 }
 
-/* Append formatted text to a dynamically growing buffer.
- * Returns 0 on success, -1 on allocation failure.
- * Handles snprintf truncation by growing the buffer and retrying. */
-static int db_appendf(char **buf, size_t *len, size_t *cap, const char *fmt, ...)
-{
+static int db_appendf(char **buf, size_t *len, size_t *cap, const char *fmt, ...) {
     for (;;) {
         va_list ap;
         va_start(ap, fmt);
@@ -270,7 +237,7 @@ static int db_appendf(char **buf, size_t *len, size_t *cap, const char *fmt, ...
             *len += (size_t)n;
             return 0;
         }
-        /* Truncated: grow and retry. */
+
         *cap = *len + (size_t)n + 256;
         char *new_buf = mem_realloc(*buf, *cap);
         if (!new_buf) return -1;
@@ -278,12 +245,7 @@ static int db_appendf(char **buf, size_t *len, size_t *cap, const char *fmt, ...
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* File manifest                                                      */
-/* ------------------------------------------------------------------ */
-
-char **db_files(const char *name, int *count)
-{
+char **db_files(const char *name, int *count) {
     char files_path[PATH_MAX];
     db_files_path(files_path, sizeof(files_path), name);
 
@@ -306,8 +268,7 @@ char **db_files(const char *name, int *count)
         if (*p == '\n') { *p = '\0'; p++; }
 
         if (strlen(line_start) > 0) {
-            /* Format: mode|uid|gid|mtime|mtime_nsec|is_symlink|path
-             * Path is after the 6th '|'. */
+
             char *p1 = strchr(line_start, '|');
             char *p2 = p1 ? strchr(p1 + 1, '|') : NULL;
             char *p3 = p2 ? strchr(p2 + 1, '|') : NULL;
@@ -332,8 +293,7 @@ char **db_files(const char *name, int *count)
     return lines;
 }
 
-file_entry_t *db_file_entries(const char *name, int *count)
-{
+file_entry_t *db_file_entries(const char *name, int *count) {
     char files_path[PATH_MAX];
     db_files_path(files_path, sizeof(files_path), name);
 
@@ -356,8 +316,6 @@ file_entry_t *db_file_entries(const char *name, int *count)
 
         if (strlen(line_start) == 0) continue;
 
-        /* Format: mode|uid|gid|mtime|mtime_nsec|is_symlink|path
-         * Path is last; everything after the 6th '|' is the path. */
         char *p1 = strchr(line_start, '|');
         char *p2 = p1 ? strchr(p1 + 1, '|') : NULL;
         char *p3 = p2 ? strchr(p2 + 1, '|') : NULL;
@@ -366,7 +324,7 @@ file_entry_t *db_file_entries(const char *name, int *count)
         char *p6 = p5 ? strchr(p5 + 1, '|') : NULL;
 
         if (!p6) {
-            /* Malformed line, skip. */
+
             continue;
         }
 
@@ -403,19 +361,13 @@ file_entry_t *db_file_entries(const char *name, int *count)
     return entries;
 }
 
-void free_file_entries(file_entry_t *entries, int count)
-{
+void free_file_entries(file_entry_t *entries, int count) {
     if (!entries) return;
     for (int i = 0; i < count; i++) free(entries[i].path);
     free(entries);
 }
 
-/* ------------------------------------------------------------------ */
-/* Listing and querying                                               */
-/* ------------------------------------------------------------------ */
-
-char **db_list(int *count)
-{
+char **db_list(int *count) {
     char installed_dir[PATH_MAX];
     snprintf(installed_dir, sizeof(installed_dir), "%s/installed", db_dir_path);
 
@@ -450,8 +402,7 @@ char **db_list(int *count)
     return arr;
 }
 
-char *db_owner(const char *path)
-{
+char *db_owner(const char *path) {
     char installed_dir[PATH_MAX];
     snprintf(installed_dir, sizeof(installed_dir), "%s/installed", db_dir_path);
 
@@ -474,8 +425,6 @@ char *db_owner(const char *path)
             while (*p && *p != '\n') p++;
             if (*p == '\n') { *p = '\0'; p++; }
 
-            /* Format: mode|uid|gid|mtime|mtime_nsec|is_symlink|path
-             * Path is after the 6th '|'. */
             char *p1 = strchr(line_start, '|');
             char *p2 = p1 ? strchr(p1 + 1, '|') : NULL;
             char *p3 = p2 ? strchr(p2 + 1, '|') : NULL;
@@ -501,10 +450,7 @@ char *db_owner(const char *path)
     return NULL;
 }
 
-/* Get a comma-separated list of packages that depend on the given package.
- * Returns a newly allocated string (caller frees), or NULL if none. */
-char *db_get_dependents(const char *name)
-{
+char *db_get_dependents(const char *name) {
     char installed_dir[PATH_MAX];
     snprintf(installed_dir, sizeof(installed_dir), "%s/installed", db_dir_path);
 
@@ -535,8 +481,6 @@ char *db_get_dependents(const char *name)
             while (*p && *p != '\n') p++;
             if (*p == '\n') { *p = '\0'; p++; }
 
-            /* Track triple-quoted hook bodies so we don't mistake
-             * depends= lines inside them for package metadata. */
             if (!in_triple_quote) {
                 if ((strncmp(line_start, "pre-install = \"\"\"", 17) == 0 ||
                      strncmp(line_start, "post-install = \"\"\"", 18) == 0 ||
@@ -553,14 +497,14 @@ char *db_get_dependents(const char *name)
                 char *save = NULL;
                 char *dep = strtok_r(deps, ",", &save);
                 while (dep) {
-                    /* Trim whitespace */
+
                     while (*dep && (*dep == ' ' || *dep == '\t')) dep++;
                     char *end = dep + strlen(dep) - 1;
                     while (end > dep && (*end == ' ' || *end == '\t' ||
                                          *end == '\n' || *end == '\r'))
                         *end-- = '\0';
                     if (strcmp(dep, name) == 0) {
-                        /* This package depends on 'name'. Add to result. */
+
                         size_t dep_len = strlen(entry->d_name);
                         if (len + dep_len + 2 >= cap) {
                             cap = len + dep_len + 256;
@@ -594,32 +538,22 @@ char *db_get_dependents(const char *name)
     return result;
 }
 
-void db_cleanup(void)
-{
+void db_cleanup(void) {
     db_dir_path[0] = '\0';
 }
 
-/* ------------------------------------------------------------------ */
-/* Transaction journal                                                */
-/* ------------------------------------------------------------------ */
-
-void db_tx_backup_dir(char *buf, size_t size, const char *pkg_name)
-{
+void db_tx_backup_dir(char *buf, size_t size, const char *pkg_name) {
     snprintf(buf, size, "%s/tx/backup/%s", db_dir_path, pkg_name);
 }
 
-static void tx_journal_path(char *buf, size_t size)
-{
+static void tx_journal_path(char *buf, size_t size) {
     snprintf(buf, size, "%s/tx/journal", db_dir_path);
 }
 
-void db_tx_begin(const char *operation, const char *pkg_name)
-{
+void db_tx_begin(const char *operation, const char *pkg_name) {
     char journal[PATH_MAX];
     tx_journal_path(journal, sizeof(journal));
 
-    /* If an interrupted transaction journal exists, roll it back first
-     * so we don't lose its backup files or overwrite its state. */
     FILE *check = fopen(journal, "r");
     if (check) {
         char line[256];
@@ -629,8 +563,7 @@ void db_tx_begin(const char *operation, const char *pkg_name)
             while (llen > 0 && (line[llen - 1] == '\n' || line[llen - 1] == '\r'))
                 line[--llen] = '\0';
             if (strncmp(line, "status=", 7) == 0) {
-                /* Track the LAST status line; a completed journal has
-                 * both in_progress and completed. */
+
                 last_was_in_progress = (strcmp(line + 7, "in_progress") == 0);
             }
         }
@@ -656,8 +589,7 @@ void db_tx_begin(const char *operation, const char *pkg_name)
     fs_mkdir_p(backup_dir, 0755);
 }
 
-void db_tx_record(const char *path, const char *backup_path)
-{
+void db_tx_record(const char *path, const char *backup_path) {
     char journal[PATH_MAX];
     tx_journal_path(journal, sizeof(journal));
 
@@ -673,8 +605,7 @@ void db_tx_record(const char *path, const char *backup_path)
     }
 }
 
-void db_tx_commit(void)
-{
+void db_tx_commit(void) {
     char journal[PATH_MAX];
     tx_journal_path(journal, sizeof(journal));
 
@@ -685,22 +616,17 @@ void db_tx_commit(void)
     }
 }
 
-/* Common rollback logic. force=1 skips the "completed" status check. */
 static int db_tx_rollback_internal(int force);
 
-int db_tx_rollback(void)
-{
+int db_tx_rollback(void) {
     return db_tx_rollback_internal(0);
 }
 
-int db_tx_rollback_force(void)
-{
+int db_tx_rollback_force(void) {
     return db_tx_rollback_internal(1);
 }
 
-/* Common rollback logic. force=1 skips the "completed" status check. */
-static int db_tx_rollback_internal(int force)
-{
+static int db_tx_rollback_internal(int force) {
     char journal[PATH_MAX];
     tx_journal_path(journal, sizeof(journal));
 
@@ -734,7 +660,6 @@ static int db_tx_rollback_internal(int force)
         }
     }
 
-    /* Validate that the journal has required headers. */
     if (!has_operation || !has_package || !has_status) {
         ui_print(COLOR_RED, "Error: transaction journal is missing required headers\n");
         fclose(f);

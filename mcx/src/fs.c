@@ -13,8 +13,7 @@
 #include <errno.h>
 #include <limits.h>
 
-int fs_mkdir_p(const char *path, mode_t mode)
-{
+int fs_mkdir_p(const char *path, mode_t mode) {
     char *pp = mem_strdup(path);
     if (!pp) return -1;
     char *sp = pp;
@@ -46,8 +45,7 @@ out:
     return status;
 }
 
-int fs_copy_file(const char *src, const char *dst)
-{
+int fs_copy_file(const char *src, const char *dst) {
     int fd_src = open(src, O_RDONLY);
     if (fd_src < 0) return -1;
 
@@ -55,8 +53,6 @@ int fs_copy_file(const char *src, const char *dst)
     if (fstat(fd_src, &st) < 0) { close(fd_src); return -1; }
     mode_t mode = st.st_mode & 0777;
 
-    /* O_NOFOLLOW: refuse to write through a symlink at the destination.
-     * Prevents symlink-based arbitrary file overwrites. */
     int fd_dst = open(dst, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, mode);
     if (fd_dst < 0) {
         if (errno == ELOOP || errno == EEXIST) {
@@ -95,8 +91,7 @@ int fs_copy_file(const char *src, const char *dst)
     return 0;
 }
 
-void fs_remove_directory(const char *path)
-{
+void fs_remove_directory(const char *path) {
     DIR *dp = opendir(path);
     if (!dp) return;
 
@@ -121,20 +116,17 @@ void fs_remove_directory(const char *path)
     rmdir(path);
 }
 
-int fs_file_exists(const char *path)
-{
+int fs_file_exists(const char *path) {
     struct stat st;
     return stat(path, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-int fs_dir_exists(const char *path)
-{
+int fs_dir_exists(const char *path) {
     struct stat st;
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-char *fs_read_file(const char *path)
-{
+char *fs_read_file(const char *path) {
     FILE *fp = fopen(path, "r");
     if (!fp) return NULL;
 
@@ -150,9 +142,8 @@ char *fs_read_file(const char *path)
     return buf;
 }
 
-void fs_write_file(const char *path, const char *content)
-{
-    /* O_NOFOLLOW: refuse to write through a symlink. */
+void fs_write_file(const char *path, const char *content) {
+
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
     if (fd < 0) {
         fprintf(stderr, "Failed to open %s for writing: %s\n", path, strerror(errno));

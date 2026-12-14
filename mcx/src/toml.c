@@ -4,10 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 
-/* Find "key = \"value\"" and return a copy of value (caller frees).
- * Handles both single-quoted and triple-quoted (""") strings. */
-char *toml_get_string(const char *content, const char *key)
-{
+char *toml_get_string(const char *content, const char *key) {
     const char *p = content;
     size_t keylen = strlen(key);
 
@@ -22,7 +19,7 @@ char *toml_get_string(const char *content, const char *key)
                 while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
 
                 if (*eq == '"' || *eq == '\'') {
-                    /* Triple-quoted string """...""". */
+
                     if (eq[0] == '"' && eq[1] == '"' && eq[2] == '"') {
                         eq += 3;
                         if (*eq == '\n') eq++;
@@ -35,7 +32,7 @@ char *toml_get_string(const char *content, const char *key)
                             char *start = val;
                             while (*start && (*start == ' ' || *start == '\t' ||
                                              *start == '\n' || *start == '\r')) start++;
-                            /* Guard against empty string (UB: val + strlen - 1). */
+
                             if (*start) {
                                 char *endp = val + strlen(val) - 1;
                                 while (endp > start && (*endp == ' ' || *endp == '\t' ||
@@ -68,15 +65,11 @@ char *toml_get_string(const char *content, const char *key)
     return NULL;
 }
 
-/* Maximum size of a single TOML array value (prevents buffer overflow). */
 #define TOML_ARRAY_MAX_LEN 4096
-/* Maximum number of elements in a TOML array. */
+
 #define TOML_ARRAY_MAX_ELEMS 1000
 
-/* Find "key = [\"a\", \"b\"]" and split into an array (caller frees).
- * Returns the element count, or -1 on error. */
-int toml_get_array(const char *content, const char *key, char ***out)
-{
+int toml_get_array(const char *content, const char *key, char ***out) {
     const char *p = content;
     size_t keylen = strlen(key);
 
@@ -93,7 +86,6 @@ int toml_get_array(const char *content, const char *key, char ***out)
                 if (*eq == '[') {
                     eq++;
 
-                    /* Read the array contents into a bounded buffer. */
                     char buf[TOML_ARRAY_MAX_LEN];
                     int bi = 0;
                     int truncated = 0;

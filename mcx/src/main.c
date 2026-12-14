@@ -16,32 +16,23 @@
 #include "utils.h"
 #include "fs.h"
 
-/* ------------------------------------------------------------------ */
-/* Signal handling                                                    */
-/* ------------------------------------------------------------------ */
-
 static volatile sig_atomic_t g_interrupted = 0;
 
-/* Build command flags (shared between main() and cmd_build()). */
 static int g_keep_workdir = 0;
 static int g_no_sandbox = 0;
 static int g_add_to_repo = 0;
 static const char *g_work_dir = NULL;
 
-/* Install --from-archive flag. */
 static int g_from_archive = 0;
 
-/* Install/remove --noconfirm flag. Skip interactive confirmation prompts. */
 static int g_noconfirm = 0;
 
-static void signal_handler(int sig)
-{
+static void signal_handler(int sig) {
     (void)sig;
     g_interrupted = 1;
 }
 
-static void install_signal_handlers(void)
-{
+static void install_signal_handlers(void) {
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = signal_handler;
@@ -51,17 +42,11 @@ static void install_signal_handlers(void)
     sigaction(SIGTERM, &sa, NULL);
 }
 
-int mcx_interrupted(void)
-{
+int mcx_interrupted(void) {
     return g_interrupted;
 }
 
-/* ------------------------------------------------------------------ */
-/* Help                                                               */
-/* ------------------------------------------------------------------ */
-
-static void print_help(const char *progname)
-{
+static void print_help(const char *progname) {
     printf("mcx - The Mercury Package Manager\n");
     printf("Version: %s\n\n", mcx_version());
     printf("Usage: %s [options] <command> [arguments]\n", progname);
@@ -107,13 +92,8 @@ static void print_help(const char *progname)
     printf("              Show this help\n");
 }
 
-/* ------------------------------------------------------------------ */
-/* Commands                                                           */
-/* ------------------------------------------------------------------ */
+static int cmd_install(int argc, char *argv[]) {
 
-static int cmd_install(int argc, char *argv[])
-{
-    /* Find the first non-flag argument (package name or archive path). */
     int target_index = -1;
     for (int i = 1; i < argc; i++) {
         if (argv[i][0] != '-') {
@@ -129,7 +109,7 @@ static int cmd_install(int argc, char *argv[])
     }
 
     if (g_from_archive) {
-        /* Install directly from a local .mcx archive (no repository lookup). */
+
         if (pkg_do_install(argv[target_index]) != 0) {
             fprintf(stderr, "Failed to install archive %s\n", argv[target_index]);
             return EXIT_FAILURE;
@@ -145,8 +125,7 @@ static int cmd_install(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_remove(int argc, char *argv[])
-{
+static int cmd_remove(int argc, char *argv[]) {
     if (argc < 2) {
         fprintf(stderr, "Error: missing package name\n");
         print_help(argv[0]);
@@ -160,8 +139,7 @@ static int cmd_remove(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_query(int argc, char *argv[])
-{
+static int cmd_query(int argc, char *argv[]) {
     if (argc < 2) {
         fprintf(stderr, "Error: missing package name\n");
         print_help(argv[0]);
@@ -175,8 +153,7 @@ static int cmd_query(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_files(int argc, char *argv[])
-{
+static int cmd_files(int argc, char *argv[]) {
     if (argc < 2) {
         fprintf(stderr, "Error: missing package name\n");
         print_help(argv[0]);
@@ -190,8 +167,7 @@ static int cmd_files(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_owns(int argc, char *argv[])
-{
+static int cmd_owns(int argc, char *argv[]) {
     if (argc < 2) {
         fprintf(stderr, "Error: missing file path\n");
         print_help(argv[0]);
@@ -205,8 +181,7 @@ static int cmd_owns(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_list(int argc, char *argv[])
-{
+static int cmd_list(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 
@@ -232,8 +207,7 @@ static int cmd_list(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_repo(int argc, char *argv[])
-{
+static int cmd_repo(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 
@@ -241,8 +215,7 @@ static int cmd_repo(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_packages(int argc, char *argv[])
-{
+static int cmd_packages(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 
@@ -261,8 +234,7 @@ static int cmd_packages(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_search(int argc, char *argv[])
-{
+static int cmd_search(int argc, char *argv[]) {
     if (argc < 2) {
         fprintf(stderr, "Error: missing package name\n");
         print_help(argv[0]);
@@ -276,8 +248,7 @@ static int cmd_search(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_update(int argc, char *argv[])
-{
+static int cmd_update(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 
@@ -287,8 +258,7 @@ static int cmd_update(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_rollback(int argc, char *argv[])
-{
+static int cmd_rollback(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 
@@ -298,8 +268,7 @@ static int cmd_rollback(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_clean(int argc, char *argv[])
-{
+static int cmd_clean(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 
@@ -310,9 +279,8 @@ static int cmd_clean(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-static int cmd_build(int argc, char *argv[])
-{
-    /* Find the script path (skip leading flags like --keep-workdir etc.). */
+static int cmd_build(int argc, char *argv[]) {
+
     int script_index = -1;
     for (int i = 1; i < argc; i++) {
         if (argv[i][0] != '-') {
@@ -336,12 +304,7 @@ static int cmd_build(int argc, char *argv[])
     return EXIT_SUCCESS;
 }
 
-/* ------------------------------------------------------------------ */
-/* Main                                                               */
-/* ------------------------------------------------------------------ */
-
-int main(int argc, char *argv[])
-{
+int main(int argc, char *argv[]) {
     const char *drop_user = NULL;
     int cmd_index = -1;
     for (int i = 1; i < argc; i++) {
@@ -373,10 +336,8 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    /* Install signal handlers early so we can clean up on Ctrl-C. */
     install_signal_handlers();
 
-    /* Privilege separation: warn if running as root. */
     if (getuid() == 0) {
         fprintf(stderr,
                 "Warning: running as root is discouraged. "
@@ -386,14 +347,11 @@ int main(int argc, char *argv[])
 
     const char *root = cfg_root();
 
-    /* Load repository config BEFORE dropping privileges, so we can read
-     * $ROOT/etc/mcx.conf while we still have access. Enforces HTTPS-only. */
     if (cfg_load_repo_config(root) < 0) {
         fprintf(stderr, "Failed to load repository configuration\n");
         return EXIT_FAILURE;
     }
 
-    /* Drop privileges to the specified user before any file operations. */
     if (drop_user) {
         struct passwd *pw = getpwnam(drop_user);
         if (!pw) {
@@ -401,7 +359,6 @@ int main(int argc, char *argv[])
             return EXIT_FAILURE;
         }
 
-        /* Best-effort: drop supplementary groups (requires privileges). */
         setgroups(0, NULL);
 
         if (setgid(pw->pw_gid) < 0) {
@@ -436,7 +393,6 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Warning: failed to load repository configuration\n");
     }
 
-    /* Check for interruption after setup. */
     if (g_interrupted) {
         ui_print(COLOR_YELLOW, "\nInterrupted.\n");
         return EXIT_FAILURE;
