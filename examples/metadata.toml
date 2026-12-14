@@ -1,0 +1,19 @@
+name = "hello"
+version = "2.12.0"
+release = 1
+description = "Produces a familiar and friendly greeting"
+license = "GPL-3.0-or-later"
+dependencies = ["glibc"]
+conflicts = []
+
+pre-install = """
+"""
+
+post-install = """
+"""
+
+pre-remove = """
+"""
+
+post-remove = """
+"""

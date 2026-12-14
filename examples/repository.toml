@@ -1,0 +1,4 @@
+[[hello]]
+version = "2.12.0"
+release = 1
+sha256 = "<INSERT_SHA256_SUM_HERE>"
