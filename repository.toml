@@ -1,3 +1,8 @@
+[[linux]]
+version = "7.3.8"
+release = 1
+sha256 = "5f3a6b53ac43f759908eb48adc963d99c7ef5cc7355d116ce8ff6b991013dbe1"
+
 [[runit]]
 version = "2.3.1"
 release = 1
