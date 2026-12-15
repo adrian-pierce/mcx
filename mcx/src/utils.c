@@ -295,9 +295,86 @@ void ui_print(const char *color, const char *fmt, ...) {
     fflush(stdout);
 }
 
+void ui_banner(const char *title) {
+    printf(COLOR_BOLD "%s" COLOR_RESET "\n", title);
+    printf(COLOR_DIM "  ");
+    for (int i = 0; title[i]; i++) putchar('-');
+    printf(COLOR_DIM "\n\n" COLOR_RESET);
+}
+
+void ui_section(const char *title) {
+    printf(COLOR_BOLD COLOR_BLUE ":: %s" COLOR_RESET "\n", title);
+    printf(COLOR_DIM "  ");
+    for (int i = 0; title[i]; i++) putchar('-');
+    printf(COLOR_DIM "\n" COLOR_RESET);
+}
+
+void ui_success(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    printf(COLOR_BOLD COLOR_GREEN ":: " COLOR_RESET COLOR_GREEN "✓ " COLOR_RESET);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf(COLOR_RESET "\n");
+    fflush(stdout);
+}
+
+void ui_error(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    printf(COLOR_BOLD COLOR_RED ":: " COLOR_RESET COLOR_RED "✗ " COLOR_RESET);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf(COLOR_RESET "\n");
+    fflush(stdout);
+}
+
+void ui_warning(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    printf(COLOR_BOLD COLOR_YELLOW ":: " COLOR_RESET COLOR_YELLOW "! " COLOR_RESET);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf(COLOR_RESET "\n");
+    fflush(stdout);
+}
+
+void ui_info(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    printf(COLOR_BOLD COLOR_CYAN ":: " COLOR_RESET COLOR_CYAN "→ " COLOR_RESET);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf(COLOR_RESET "\n");
+    fflush(stdout);
+}
+
+void ui_step(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    printf(COLOR_BOLD COLOR_BLUE ":: " COLOR_RESET);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf(COLOR_RESET "\n");
+    fflush(stdout);
+}
+
+void ui_progress(int current, int total, const char *label) {
+    int width = 30;
+    int filled = (current * width) / total;
+    printf(COLOR_BOLD COLOR_BLUE "\r:: [" COLOR_RESET);
+    for (int i = 0; i < width; i++) {
+        if (i < filled) printf(COLOR_GREEN "█" COLOR_RESET);
+        else printf(COLOR_DIM "░" COLOR_RESET);
+    }
+    printf(COLOR_BOLD COLOR_BLUE "] " COLOR_RESET);
+    printf(COLOR_DIM "%d/%d %s" COLOR_RESET, current, total, label ? label : "");
+    fflush(stdout);
+}
+
 int ui_confirm(const char *prompt) {
-    printf("%s%s%s [%sy%s/%sN%s]: ", COLOR_BOLD, COLOR_CYAN, prompt,
-           COLOR_GREEN, COLOR_RESET, COLOR_RED, COLOR_RESET);
+    printf(COLOR_BOLD COLOR_CYAN "? " COLOR_RESET "%s " COLOR_RESET
+           COLOR_BOLD "[" COLOR_RESET COLOR_GREEN "y" COLOR_RESET COLOR_BOLD "/" COLOR_RESET COLOR_RED "N" COLOR_RESET COLOR_BOLD "] " COLOR_RESET, prompt);
     fflush(stdout);
     char buf[16];
     if (!fgets(buf, sizeof(buf), stdin)) return 0;

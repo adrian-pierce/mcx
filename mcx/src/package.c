@@ -62,11 +62,12 @@ static int pkg_run_hook(const char *hook_name, const char *script) {
     if (!script || script[0] == '\0') return 0;
 
     if (!hooks_allowed()) {
-        ui_print(COLOR_YELLOW, "  Skipping hook: %s (use --allow-hooks to enable)\n", hook_name);
-        return 0;
+      ui_warning("  Skipping hook: %s (use --allow-hooks to enable)",
+                 hook_name);
+      return 0;
     }
 
-    ui_print(COLOR_YELLOW, "  Running hook: %s\n", hook_name);
+    ui_step("  Running hook: %s", hook_name);
 
     char hooks_dir[PATH_MAX];
     snprintf(hooks_dir, sizeof(hooks_dir), "%s/tx/hooks", db_dir());
@@ -181,9 +182,8 @@ static void pkg_free_meta(pkg_meta_t *meta) {
 static int pkg_check_deps(pkg_meta_t *meta) {
     for (int i = 0; i < meta->dep_count; i++) {
         if (!db_installed(meta->dependencies[i])) {
-            ui_print(COLOR_RED, "Error: dependency not satisfied: %s\n",
-                     meta->dependencies[i]);
-            return -1;
+          ui_error("dependency not satisfied: %s", meta->dependencies[i]);
+          return -1;
         }
     }
     return 0;
@@ -192,9 +192,8 @@ static int pkg_check_deps(pkg_meta_t *meta) {
 static int pkg_check_conflicts(pkg_meta_t *meta) {
     for (int i = 0; i < meta->conflict_count; i++) {
         if (db_installed(meta->conflicts[i])) {
-            ui_print(COLOR_RED, "Error: conflicting package installed: %s\n",
-                     meta->conflicts[i]);
-            return -1;
+          ui_error("conflicting package installed: %s", meta->conflicts[i]);
+          return -1;
         }
     }
     return 0;
@@ -397,7 +396,7 @@ static int pkg_validate_archive(const char *archive_path) {
         if (len > MAX_ARCHIVE_OUTPUT) {
             free(buf);
             close(pipefd[0]);
-            ui_print(COLOR_RED, "Error: archive listing too large (%zu bytes max)\n",
+            ui_error("archive listing too large (%zu bytes max)",
                      MAX_ARCHIVE_OUTPUT);
             return -1;
         }
@@ -428,19 +427,19 @@ static int pkg_validate_archive(const char *archive_path) {
 
         member_count++;
         if (member_count > MAX_ARCHIVE_MEMBERS) {
-            ui_print(COLOR_RED, "Error: archive has too many members (%d max)\n",
-                     MAX_ARCHIVE_MEMBERS);
-            free(buf);
-            return -1;
+          ui_error("archive has too many members (%d max)",
+                   MAX_ARCHIVE_MEMBERS);
+          free(buf);
+          return -1;
         }
 
         const char *member = line_start;
         while (member[0] == '.' && member[1] == '/') member += 2;
 
         if (!pkg_is_safe_path(member)) {
-            ui_print(COLOR_RED, "Error: unsafe path in archive: %s\n", line_start);
-            free(buf);
-            return -1;
+          ui_error("unsafe path in archive: %s", line_start);
+          free(buf);
+          return -1;
         }
     }
 
@@ -458,8 +457,8 @@ static void pkg_cleanup(void) {
 
 int pkg_do_install(const char *archive_path) {
     if (!pkg_validate(archive_path)) {
-        ui_print(COLOR_RED, "Invalid or missing .mcx archive: %s\n", archive_path);
-        return -1;
+      ui_error("Invalid or missing .mcx archive: %s", archive_path);
+      return -1;
     }
 
     if (pkg_validate_archive(archive_path) < 0) return -1;
@@ -475,16 +474,16 @@ int pkg_do_install(const char *archive_path) {
                      (char *)archive_path, "-C",
                      (char *)extract_dir, NULL };
     if (exec_run(argv) != 0) {
-        ui_print(COLOR_RED, "Failed to extract archive %s\n", archive_path);
-        if (mcx_interrupted()) {
-            pkg_cleanup();
-            return -1;
-        }
+      ui_error("Failed to extract archive %s", archive_path);
+      if (mcx_interrupted()) {
+        pkg_cleanup();
+        return -1;
+      }
         pkg_cleanup();
         return -1;
     }
 
-    ui_print(COLOR_CYAN, "Unpacking %s...\n", archive_path);
+    ui_step("Unpacking %s...", archive_path);
 
     pkg_meta_t meta;
     if (pkg_parse_metadata(extract_dir, &meta) < 0) {
@@ -495,13 +494,11 @@ int pkg_do_install(const char *archive_path) {
 
     const char *pkg_name = meta.name;
 
-    ui_print(COLOR_BLUE, "Processing %s\n", pkg_name);
-
     if (db_installed(pkg_name)) {
-        ui_print(COLOR_RED, "Error: package %s is already installed\n", pkg_name);
-        pkg_free_meta(&meta);
-        pkg_cleanup();
-        return -1;
+      ui_error("package %s is already installed", pkg_name);
+      pkg_free_meta(&meta);
+      pkg_cleanup();
+      return -1;
     }
 
     if (pkg_check_deps(&meta) < 0) {
@@ -526,10 +523,10 @@ int pkg_do_install(const char *archive_path) {
     }
 
     if (pkg_run_hook("pre-install", meta.pre_install) < 0) {
-        ui_print(COLOR_RED, "Pre-install hook failed for %s\n", pkg_name);
-        pkg_free_meta(&meta);
-        pkg_cleanup();
-        return -1;
+      ui_error("Pre-install hook failed for %s", pkg_name);
+      pkg_free_meta(&meta);
+      pkg_cleanup();
+      return -1;
     }
 
     db_tx_begin("install", pkg_name);
@@ -559,9 +556,9 @@ int pkg_do_install(const char *archive_path) {
     struct dirent *pent;
     while ((pent = readdir(dp)) != NULL) {
         if (mcx_interrupted()) {
-            ui_print(COLOR_YELLOW, "\nInterrupted during installation.\n");
-            install_failed = 1;
-            break;
+          ui_warning("Interrupted during installation.");
+          install_failed = 1;
+          break;
         }
         if (strcmp(pent->d_name, ".") == 0 || strcmp(pent->d_name, "..") == 0) continue;
 
@@ -576,41 +573,42 @@ int pkg_do_install(const char *archive_path) {
         if (dst_exists) {
             char *owner = db_owner(dst);
             if (owner && strcmp(owner, pkg_name) != 0) {
-                ui_print(COLOR_YELLOW, "Conflict: %s is already owned by %s\n", dst, owner);
-                printf("  Options: [s]kip, [o]verwrite, [c]ancel: ");
-                fflush(stdout);
-                char choice[16];
-                if (!fgets(choice, sizeof(choice), stdin)) {
-                    free(owner);
-                    install_failed = 1;
-                    break;
-                }
+              ui_warning("Conflict: %s is already owned by %s", dst, owner);
+              printf("  Options: [s]kip, [o]verwrite, [c]ancel: ");
+              fflush(stdout);
+              char choice[16];
+              if (!fgets(choice, sizeof(choice), stdin)) {
+                free(owner);
+                install_failed = 1;
+                break;
+              }
                 char c = choice[0];
                 if (c == 'c' || c == 'C') {
-                    ui_print(COLOR_RED, "Installation cancelled.\n");
-                    free(owner);
-                    install_failed = 1;
-                    break;
+                  ui_error("Installation cancelled.");
+                  free(owner);
+                  install_failed = 1;
+                  break;
                 } else if (c == 's' || c == 'S') {
-                    ui_print(COLOR_YELLOW, "  Skipping %s\n", dst);
-                    free(owner);
-                    continue;
+                  ui_info("  Skipping %s", dst);
+                  free(owner);
+                  continue;
                 } else if (c == 'o' || c == 'O') {
-                    ui_print(COLOR_GREEN, "  Overwriting %s\n", dst);
-                    char backup_dir[PATH_MAX];
-                    db_tx_backup_dir(backup_dir, sizeof(backup_dir), pkg_name);
-                    fs_mkdir_p(backup_dir, 0755);
-                    char flat[PATH_MAX];
-                    pkg_flatten_path(dst, root, flat, sizeof(flat));
-                    char backup_path[PATH_MAX];
-                    snprintf(backup_path, sizeof(backup_path), "%s/%s", backup_dir, flat);
-                    fs_copy_file(dst, backup_path);
-                    db_tx_record(dst, backup_path);
-                    free(owner);
+                  ui_success("  Overwriting %s", dst);
+                  char backup_dir[PATH_MAX];
+                  db_tx_backup_dir(backup_dir, sizeof(backup_dir), pkg_name);
+                  fs_mkdir_p(backup_dir, 0755);
+                  char flat[PATH_MAX];
+                  pkg_flatten_path(dst, root, flat, sizeof(flat));
+                  char backup_path[PATH_MAX];
+                  snprintf(backup_path, sizeof(backup_path), "%s/%s",
+                           backup_dir, flat);
+                  fs_copy_file(dst, backup_path);
+                  db_tx_record(dst, backup_path);
+                  free(owner);
                 } else {
-                    ui_print(COLOR_YELLOW, "  Invalid choice, skipping %s\n", dst);
-                    free(owner);
-                    continue;
+                  ui_warning("  Invalid choice, skipping %s", dst);
+                  free(owner);
+                  continue;
                 }
             } else if (owner) {
                 free(owner);
@@ -678,7 +676,7 @@ int pkg_do_install(const char *archive_path) {
     free(entries);
 
     if (pkg_run_hook("post-install", meta.post_install) < 0) {
-        ui_print(COLOR_RED, "Post-install hook failed for %s\n", pkg_name);
+      ui_error("Post-install hook failed for %s", pkg_name);
     }
 
     db_tx_commit();
@@ -689,8 +687,8 @@ int pkg_do_install(const char *archive_path) {
     pkg_free_meta(&meta);
     pkg_cleanup();
 
-    ui_print(COLOR_GREEN, "Installing %s...\n", pkg_name_copy);
-    ui_print(COLOR_GREEN, "Successfully installed %s\n", pkg_name_copy);
+    ui_step("Installing %s...", pkg_name_copy);
+    ui_success("Successfully installed %s", pkg_name_copy);
     return 0;
 }
 
@@ -698,14 +696,14 @@ int mcx_install(const char *name, int noconf) {
     repo_list_t *list = repo_list();
     int idx = repo_find(name);
     if (idx < 0) {
-        ui_print(COLOR_RED, "Error: package '%s' not found in repository\n", name);
-        return -1;
+      ui_error("package '%s' not found in repository", name);
+      return -1;
     }
 
     if (db_installed(name)) {
-        ui_print(COLOR_GREEN, "Package %s is already installed (%s-%d)\n",
-                 name, list->packages[idx].version, list->packages[idx].release);
-        return 0;
+      ui_success("Package %s is already installed (%s-%d)", name,
+                 list->packages[idx].version, list->packages[idx].release);
+      return 0;
     }
 
     repo_pkg_t *pkg = &list->packages[idx];
@@ -732,22 +730,20 @@ int mcx_install(const char *name, int noconf) {
 
         if (pkg_validate(repo_packages_path)) {
             archive_path = repo_packages_path;
-            ui_print(COLOR_GREEN,
-                "Found package in local packages/ folder: %s\n",
-                repo_packages_path);
+            ui_success("Found package in local packages/ folder: %s",
+                       repo_packages_path);
         } else {
-            ui_print(COLOR_BLUE, "Downloading %s...\n", pkg->name);
+          ui_step("Downloading %s...", pkg->name);
 
-            char url[PATH_MAX * 2];
-            snprintf(url, sizeof(url), "%s/packages/%s",
-                     repo_url(), filename);
+          char url[PATH_MAX * 2];
+          snprintf(url, sizeof(url), "%s/packages/%s", repo_url(), filename);
 
-            char *argv[] = { "curl", "-L", "-s", "-o",
-                             (char *)cached_path, (char *)url, NULL };
-            if (exec_run_sandboxed(argv) != 0) {
-                ui_print(COLOR_RED, "Error: failed to download %s\n", filename);
-                return -1;
-            }
+          char *argv[] = {"curl",      "-L", "-s", "-o", (char *)cached_path,
+                          (char *)url, NULL};
+          if (exec_run_sandboxed(argv) != 0) {
+            ui_error("failed to download %s", filename);
+            return -1;
+          }
 
             archive_path = cached_path;
         }
@@ -757,24 +753,25 @@ int mcx_install(const char *name, int noconf) {
         char actual_hash[65];
         if (sha256_file(archive_path, actual_hash, sizeof(actual_hash)) == 0) {
             if (strcmp(actual_hash, pkg->sha256) != 0) {
-                ui_print(COLOR_RED, "Error: SHA-256 mismatch for %s\n", filename);
-                ui_print(COLOR_RED, "  Expected: %s\n", pkg->sha256);
-                ui_print(COLOR_RED, "  Got:      %s\n", actual_hash);
-                if (archive_path == cached_path) unlink(cached_path);
-                return -1;
+              ui_error("SHA-256 mismatch for %s", filename);
+              ui_info("  Expected: %s", pkg->sha256);
+              ui_info("  Got:      %s", actual_hash);
+              if (archive_path == cached_path)
+                unlink(cached_path);
+              return -1;
             }
-            ui_print(COLOR_GREEN, "  SHA-256 verified\n");
+            ui_success("SHA-256 verified");
         } else {
-
-            ui_print(COLOR_RED, "Error: SHA-256 verification unavailable for %s\n", filename);
-            if (archive_path == cached_path) unlink(cached_path);
-            return -1;
+          ui_error("SHA-256 verification unavailable for %s", filename);
+          if (archive_path == cached_path)
+            unlink(cached_path);
+          return -1;
         }
     }
 
     if (!noconf && !ui_confirm(name)) {
-        ui_print(COLOR_YELLOW, "Installation cancelled by user.\n");
-        return -1;
+      ui_warning("Installation cancelled by user.");
+      return -1;
     }
 
     return pkg_do_install(archive_path);
@@ -782,21 +779,21 @@ int mcx_install(const char *name, int noconf) {
 
 int mcx_remove(const char *name, int noconf) {
     if (!db_installed(name)) {
-        ui_print(COLOR_RED, "Error: package %s is not installed\n", name);
-        return -1;
+      ui_error("package %s is not installed", name);
+      return -1;
     }
 
     if (!noconf && !ui_confirm(name)) {
-        ui_print(COLOR_YELLOW, "Removal cancelled by user.\n");
-        return -1;
+      ui_warning("Removal cancelled by user.");
+      return -1;
     }
 
     char *dependents = db_get_dependents(name);
     if (dependents) {
-        ui_print(COLOR_RED, "Error: cannot remove %s; required by installed package(s): %s\n",
-                 name, dependents);
-        free(dependents);
-        return -1;
+      ui_error("cannot remove %s; required by installed package(s): %s", name,
+               dependents);
+      free(dependents);
+      return -1;
     }
 
     char pkg_path[PATH_MAX];
@@ -843,14 +840,14 @@ int mcx_remove(const char *name, int noconf) {
         }
     }
 
-    ui_print(COLOR_YELLOW, "Removing %s...\n", name);
+    ui_step("Removing %s...", name);
 
     if (entries) {
         for (int i = count - 1; i >= 0; i--) {
             if (mcx_interrupted()) {
-                ui_print(COLOR_YELLOW, "\nInterrupted during removal.\n");
-                remove_interrupted = 1;
-                break;
+              ui_warning("Interrupted during removal.");
+              remove_interrupted = 1;
+              break;
             }
             const char *full_path = entries[i].path;
 
@@ -860,19 +857,19 @@ int mcx_remove(const char *name, int noconf) {
                 if (!S_ISDIR(st.st_mode) && !entries[i].is_symlink) {
                     if (st.st_mtim.tv_sec != entries[i].mtime ||
                         st.st_mtim.tv_nsec != entries[i].mtime_nsec) {
-                        ui_print(COLOR_YELLOW,
-                            "Warning: %s was modified, skipping removal\n", full_path);
-                        continue;
+                      ui_warning("%s was modified, skipping removal",
+                                 full_path);
+                      continue;
                     }
                     if (st.st_uid != entries[i].uid || st.st_gid != entries[i].gid) {
-                        ui_print(COLOR_YELLOW,
-                            "Warning: %s ownership changed, skipping removal\n", full_path);
-                        continue;
+                      ui_warning("%s ownership changed, skipping removal",
+                                 full_path);
+                      continue;
                     }
                     if ((st.st_mode & 07777) != (entries[i].mode & 07777)) {
-                        ui_print(COLOR_YELLOW,
-                            "Warning: %s permissions changed, skipping removal\n", full_path);
-                        continue;
+                      ui_warning("%s permissions changed, skipping removal",
+                                 full_path);
+                      continue;
                     }
                 }
             }
@@ -899,7 +896,7 @@ int mcx_remove(const char *name, int noconf) {
 
     if (post_remove_script && post_remove_script[0]) {
         if (pkg_run_hook("post-remove", post_remove_script) < 0) {
-            ui_print(COLOR_RED, "Post-remove hook failed for %s\n", name);
+          ui_error("Post-remove hook failed for %s", name);
         }
     }
 
@@ -908,21 +905,21 @@ int mcx_remove(const char *name, int noconf) {
 
     if (remove_interrupted) {
         db_tx_rollback();
-        ui_print(COLOR_YELLOW, "Removal interrupted; transaction rolled back.\n");
+        ui_warning("Removal interrupted; transaction rolled back.");
         return -1;
     }
 
     db_remove_record(name);
     db_tx_commit();
 
-    ui_print(COLOR_GREEN, "Removed %s\n", name);
+    ui_success("Removed %s", name);
     return 0;
 }
 
 int mcx_query(const char *name) {
     if (!db_installed(name)) {
-        ui_print(COLOR_RED, "Error: package %s is not installed\n", name);
-        return -1;
+      ui_error("package %s is not installed", name);
+      return -1;
     }
 
     char pkg_path[PATH_MAX];
@@ -930,8 +927,8 @@ int mcx_query(const char *name) {
 
     char *content = fs_read_file(pkg_path);
     if (!content) {
-        ui_print(COLOR_RED, "Failed to read package record for %s\n", name);
-        return -1;
+      ui_error("Failed to read package record for %s", name);
+      return -1;
     }
 
     printf("%s", content);
@@ -941,15 +938,15 @@ int mcx_query(const char *name) {
 
 int mcx_files(const char *name) {
     if (!db_installed(name)) {
-        ui_print(COLOR_RED, "Error: package %s is not installed\n", name);
-        return -1;
+      ui_error("package %s is not installed", name);
+      return -1;
     }
 
     int count = 0;
     char **files = db_files(name, &count);
 
     for (int i = 0; i < count; i++) {
-        printf("%s\n", files[i]);
+      printf("  %s\n", files[i]);
     }
 
     str_free_array(files, count);
@@ -959,11 +956,11 @@ int mcx_files(const char *name) {
 int mcx_owns(const char *path) {
     char *owner = db_owner(path);
     if (!owner) {
-        printf("No package owns %s\n", path);
-        return -1;
+      ui_warning("No package owns %s", path);
+      return -1;
     }
 
-    printf("%s is owned by %s\n", path, owner);
+    ui_info("%s is owned by %s", path, owner);
     free(owner);
     return 0;
 }
@@ -972,40 +969,41 @@ int mcx_search(const char *name) {
     repo_list_t *list = repo_list();
     int idx = repo_find(name);
     if (idx < 0) {
-        ui_print(COLOR_RED, "Package '%s' not found in repository\n", name);
-        return -1;
+      ui_error("package '%s' not found in repository", name);
+      return -1;
     }
 
     repo_pkg_t *pkg = &list->packages[idx];
-    printf("Repository package: %s\n", pkg->name);
-    printf("  Version: %s\n", pkg->version);
-    printf("  Release: %d\n", pkg->release);
-    printf("  File: %s-%s-%d.mcx\n", pkg->name, pkg->version, pkg->release);
-    printf("  URL: %s/packages/%s-%s-%d.mcx\n",
-           repo_url(), pkg->name, pkg->version, pkg->release);
+    ui_section("Repository package");
+    ui_info("  Name:    %s", pkg->name);
+    ui_info("  Version: %s", pkg->version);
+    ui_info("  Release: %d", pkg->release);
+    ui_info("  File:    %s-%s-%d.mcx", pkg->name, pkg->version, pkg->release);
+    ui_info("  URL:     %s/packages/%s-%s-%d.mcx", repo_url(), pkg->name,
+            pkg->version, pkg->release);
     if (pkg->sha256 && pkg->sha256[0]) {
-        printf("  SHA-256: %s\n", pkg->sha256);
+      ui_info("  SHA-256: %s", pkg->sha256);
     }
 
     return 0;
 }
 
 int mcx_update(void) {
-    ui_print(COLOR_BLUE, "Updating repository...\n");
-    if (!repo_init(NULL)) {
-        ui_print(COLOR_YELLOW, "Warning: failed to refresh repository configuration\n");
-    }
+  ui_step("Updating repository...");
+  if (!repo_init(NULL)) {
+    ui_warning("Failed to refresh repository configuration");
+  }
 
     int count = 0;
     char **installed = db_list(&count);
 
     if (count == 0) {
-        printf("No installed packages to update.\n");
-        str_free_array(installed, count);
-        return 0;
+      ui_info("No installed packages to update.");
+      str_free_array(installed, count);
+      return 0;
     }
 
-    printf("Checking %d installed package(s) for updates...\n", count);
+    ui_info("Checking %d installed package(s) for updates...", count);
 
     repo_list_t *repo = repo_list();
 
@@ -1015,28 +1013,27 @@ int mcx_update(void) {
         char cur_version[64] = "";
         int cur_release = 0;
         if (!db_version(name, cur_version, sizeof(cur_version), &cur_release)) {
-            ui_print(COLOR_YELLOW, "Warning: could not read version for %s, skipping\n", name);
-            continue;
+          ui_warning("could not read version for %s, skipping", name);
+          continue;
         }
 
         int idx = repo_find(name);
         if (idx < 0) {
-            ui_print(COLOR_YELLOW, "  %s: not in repository anymore, skipping\n", name);
-            continue;
+          ui_info("  %s: not in repository anymore, skipping", name);
+          continue;
         }
 
         repo_pkg_t *rpkg = &repo->packages[idx];
 
         if (pkg_version_compare(cur_version, rpkg->version) == 0 &&
             cur_release == rpkg->release) {
-            ui_print(COLOR_GREEN, "  %s: already up to date (%s-%d)\n",
-                     name, rpkg->version, rpkg->release);
-            continue;
+          ui_success("  %s: already up to date (%s-%d)", name, rpkg->version,
+                     rpkg->release);
+          continue;
         }
 
-        ui_print(COLOR_BLUE,
-            "  %s: updating %s-%d -> %s-%d\n",
-            name, cur_version, cur_release, rpkg->version, rpkg->release);
+        ui_step("  %s: updating %s-%d -> %s-%d", name, cur_version, cur_release,
+                rpkg->version, rpkg->release);
 
         char pkg_path[PATH_MAX];
         snprintf(pkg_path, sizeof(pkg_path), "%s/installed/%s", db_dir(), name);
@@ -1051,20 +1048,20 @@ int mcx_update(void) {
         char *old_journal = fs_read_file(journal_path);
 
         if (mcx_remove(name, 0) != 0) {
-            ui_print(COLOR_YELLOW, "Warning: failed to remove %s, skipping update\n", name);
-            free(old_record);
-            free(old_files);
-            free(old_journal);
-            continue;
+          ui_warning("failed to remove %s, skipping update", name);
+          free(old_record);
+          free(old_files);
+          free(old_journal);
+          continue;
         }
 
         if (mcx_install(name, 0) != 0) {
-            ui_print(COLOR_RED, "Warning: failed to install updated %s\n", name);
+          ui_error("failed to install updated %s", name);
 
-            if (old_journal) {
-                fs_write_file(journal_path, old_journal);
-                free(old_journal);
-            }
+          if (old_journal) {
+            fs_write_file(journal_path, old_journal);
+            free(old_journal);
+          }
             db_tx_rollback_force();
 
             if (old_record) {
@@ -1076,7 +1073,7 @@ int mcx_update(void) {
                 free(old_files);
             }
 
-            ui_print(COLOR_YELLOW, "Attempted recovery of %s after failed update\n", name);
+            ui_warning("attempted recovery of %s after failed update", name);
             continue;
         }
 
@@ -1089,7 +1086,7 @@ int mcx_update(void) {
 
     mcx_clean();
 
-    ui_print(COLOR_GREEN, "Update complete.\n");
+    ui_success("Update complete.");
     return 0;
 }
 
@@ -1121,6 +1118,7 @@ int mcx_clean(void) {
     }
     closedir(dp);
 
+    ui_success("Package cache cleaned.");
     return 0;
 }
 
@@ -1198,18 +1196,17 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
 
     char script_abs[PATH_MAX];
     if (realpath(script_path, script_abs) == NULL) {
-        fprintf(stderr, "Error: cannot resolve script path '%s': %s\n",
-                script_path, strerror(errno));
-        return -1;
+      ui_error("cannot resolve script path '%s': %s", script_path,
+               strerror(errno));
+      return -1;
     }
 
     const char *script_basename = strrchr(script_abs, '/');
     script_basename = script_basename ? script_basename + 1 : script_abs;
 
     if (fs_dir_exists(script_abs)) {
-        fprintf(stderr, "Error: '%s' is a directory, not a script file.\n",
-                script_path);
-        return -1;
+      ui_error("'%s' is a directory, not a script file.", script_path);
+      return -1;
     }
 
     char script_dir[PATH_MAX];
@@ -1220,13 +1217,12 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
 
     if (!no_sandbox) {
         if (!bwrap_available()) {
-            fprintf(stderr,
-                    "Error: bwrap (bubblewrap) is required for mcx build.\n");
-            fprintf(stderr,
-                    "  Install it (e.g. 'apt install bubblewrap') or pass --no-sandbox.\n");
-            fprintf(stderr,
-                    "  --unshare-user may require: sysctl kernel.unprivileged_userns_clone=1\n");
-            return -1;
+          ui_error("bwrap (bubblewrap) is required for mcx build");
+          ui_info("  Install it (e.g. 'apt install bubblewrap') or pass "
+                  "--no-sandbox.");
+          ui_info("  --unshare-user may require: sysctl "
+                  "kernel.unprivileged_userns_clone=1");
+          return -1;
         }
     }
 
@@ -1240,16 +1236,16 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     }
 
     if (fs_mkdir_p(work_base, 0755) < 0) {
-        fprintf(stderr, "Error: cannot create work directory '%s': %s\n",
-                work_base, strerror(errno));
-        fprintf(stderr, "  Try --work-dir=<writable-directory>\n");
-        return -1;
+      ui_error("cannot create work directory '%s': %s", work_base,
+               strerror(errno));
+      ui_info("  Try --work-dir=<writable-directory>");
+      return -1;
     }
 
     if (access(work_base, W_OK) != 0) {
-        fprintf(stderr, "Error: work directory '%s' is not writable\n", work_base);
-        fprintf(stderr, "  Try --work-dir=<writable-directory>\n");
-        return -1;
+      ui_error("work directory '%s' is not writable", work_base);
+      ui_info("  Try --work-dir=<writable-directory>");
+      return -1;
     }
 
     char work_base_abs[PATH_MAX * 2];
@@ -1267,8 +1263,8 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
              "%s/mcx_build_src_XXXXXX", work_base);
     char *srcdir = mkdtemp(srcdir_template);
     if (!srcdir) {
-        fprintf(stderr, "Error: mkdtemp failed: %s\n", strerror(errno));
-        return -1;
+      ui_error("mkdtemp failed: %s", strerror(errno));
+      return -1;
     }
 
     char pkgdir_template[PATH_MAX * 2];
@@ -1276,9 +1272,10 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
              "%s/mcx_build_pkg_XXXXXX", work_base);
     char *pkgdir = mkdtemp(pkgdir_template);
     if (!pkgdir) {
-        fprintf(stderr, "Error: mkdtemp failed: %s\n", strerror(errno));
-        if (!keep_workdir) fs_remove_directory(srcdir);
-        return -1;
+      ui_error("mkdtemp failed: %s", strerror(errno));
+      if (!keep_workdir)
+        fs_remove_directory(srcdir);
+      return -1;
     }
 
     int ret = -1;
@@ -1286,9 +1283,8 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     char src_script_path[PATH_MAX];
     snprintf(src_script_path, sizeof(src_script_path), "%s/%s", srcdir, script_basename);
     if (fs_copy_file(script_abs, src_script_path) < 0) {
-        fprintf(stderr, "Error: cannot copy script to work directory: %s\n",
-                strerror(errno));
-        goto build_cleanup;
+      ui_error("cannot copy script to work directory: %s", strerror(errno));
+      goto build_cleanup;
     }
 
     if (no_sandbox) {
@@ -1298,13 +1294,12 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
 
         char orig_dir[PATH_MAX];
         if (getcwd(orig_dir, sizeof(orig_dir)) == NULL) {
-            fprintf(stderr, "Error: getcwd failed: %s\n", strerror(errno));
-            goto build_cleanup;
+          ui_error("getcwd failed: %s", strerror(errno));
+          goto build_cleanup;
         }
         if (chdir(srcdir) < 0) {
-            fprintf(stderr, "Error: cannot chdir to %s: %s\n",
-                    srcdir, strerror(errno));
-            goto build_cleanup;
+          ui_error("cannot chdir to %s: %s", srcdir, strerror(errno));
+          goto build_cleanup;
         }
 
         char *sh_argv[4];
@@ -1316,9 +1311,9 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         }
         sh_argv[sh_argc++] = NULL;
         if (exec_run(sh_argv) != 0) {
-            fprintf(stderr, "Error: build script failed (non-zero exit).\n");
-            chdir(orig_dir);
-            goto build_cleanup;
+          ui_error("build script failed (non-zero exit)");
+          chdir(orig_dir);
+          goto build_cleanup;
         }
         chdir(orig_dir);
     } else {
@@ -1329,23 +1324,26 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         bwrap_argv[bi++] = "bwrap";
 
         const char *ro_binds[][2] = {
-            { "/usr", "/usr" },
-            { "/lib", "/lib" },
-            { "/lib64", "/lib64" },
-            { "/bin", "/bin" },
-            { "/sbin", "/sbin" },
-            { "/etc/alternatives", "/etc/alternatives" },
-            { "/etc/ld.so.cache", "/etc/ld.so.cache" },
-            { "/etc/ld.so.conf", "/etc/ld.so.conf" },
-            { "/etc/ld.so.conf.d", "/etc/ld.so.conf.d" },
-            { "/etc/ssl", "/etc/ssl" },
-            { "/etc/resolv.conf", "/etc/resolv.conf" },
-            { "/etc/hosts", "/etc/hosts" },
-            { "/etc/passwd", "/etc/passwd" },
-            { "/etc/group", "/etc/group" },
-            { "/etc/nsswitch.conf", "/etc/nsswitch.conf" },
-            { "/etc/localtime", "/etc/localtime" },
+            {"/usr", "/usr"},
+            {"/lib", "/lib"},
+            {"/lib64", "/lib64"},
+            {"/bin", "/bin"},
+            {"/sbin", "/sbin"},
+            {"/etc/alternatives", "/etc/alternatives"},
+            {"/etc/ld.so.cache", "/etc/ld.so.cache"},
+            {"/etc/ld.so.conf", "/etc/ld.so.conf"},
+            {"/etc/ld.so.conf.d", "/etc/ld.so.conf.d"},
+            {"/etc/ssl", "/etc/ssl"},
+            {"/etc/ca-certificates", "/etc/ca-certificates"},
+            {"/etc/pki", "/etc/pki"},
+            {"/etc/resolv.conf", "/etc/resolv.conf"},
+            {"/etc/hosts", "/etc/hosts"},
+            {"/etc/passwd", "/etc/passwd"},
+            {"/etc/group", "/etc/group"},
+            {"/etc/nsswitch.conf", "/etc/nsswitch.conf"},
+            {"/etc/localtime", "/etc/localtime"},
         };
+
         for (size_t i = 0; i < sizeof(ro_binds) / sizeof(ro_binds[0]); i++) {
 
             if (access(ro_binds[i][0], F_OK) != 0) continue;
@@ -1403,15 +1401,11 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
 
         int rc = exec_run(bwrap_argv);
         if (rc != 0) {
-            fprintf(stderr,
-                    "Error: build script failed inside sandbox (exit %d).\n", rc);
-            fprintf(stderr,
-                    "  If this is a user namespace error, try:\n");
-            fprintf(stderr,
-                    "    sysctl kernel.unprivileged_userns_clone=1\n");
-            fprintf(stderr,
-                    "  Or pass --no-sandbox to build without sandboxing.\n");
-            goto build_cleanup;
+          ui_error("build script failed inside sandbox (exit %d)", rc);
+          ui_info("  If this is a user namespace error, try:");
+          ui_info("    sysctl kernel.unprivileged_userns_clone=1");
+          ui_info("  Or pass --no-sandbox to build without sandboxing.");
+          goto build_cleanup;
         }
     }
 
@@ -1419,15 +1413,14 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     snprintf(metadata_path, sizeof(metadata_path), "%s/metadata.toml", pkgdir);
 
     if (!fs_file_exists(metadata_path)) {
-        fprintf(stderr, "Error: build script did not create %s/metadata.toml\n",
-                pkgdir);
-        goto build_cleanup;
+      ui_error("build script did not create %s/metadata.toml", pkgdir);
+      goto build_cleanup;
     }
 
     char *metadata = fs_read_file(metadata_path);
     if (!metadata) {
-        fprintf(stderr, "Error: cannot read %s\n", metadata_path);
-        goto build_cleanup;
+      ui_error("cannot read %s", metadata_path);
+      goto build_cleanup;
     }
 
     char *pkg_name = toml_get_string(metadata, "name");
@@ -1454,14 +1447,13 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
 
     for (const char *r = release_str; *r; r++) {
         if (*r < '0' || *r > '9') {
-            fprintf(stderr,
-                    "Error: release must be a non-negative integer, got '%s'\n",
-                    release_str);
-            free(pkg_name);
-            free(pkg_version);
-            free(release_str);
-            free(metadata);
-            goto build_cleanup;
+          ui_error("release must be a non-negative integer, got '%s'",
+                   release_str);
+          free(pkg_name);
+          free(pkg_version);
+          free(release_str);
+          free(metadata);
+          goto build_cleanup;
         }
     }
     free(release_str);
@@ -1470,11 +1462,10 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     char payload_dir[PATH_MAX];
     snprintf(payload_dir, sizeof(payload_dir), "%s/payload", pkgdir);
     if (fs_mkdir_p(payload_dir, 0755) < 0) {
-        fprintf(stderr, "Error: cannot create payload directory: %s\n",
-                strerror(errno));
-        free(pkg_name);
-        free(pkg_version);
-        goto build_cleanup;
+      ui_error("cannot create payload directory: %s", strerror(errno));
+      free(pkg_name);
+      free(pkg_version);
+      goto build_cleanup;
     }
 
     DIR *dp = opendir(pkgdir);
@@ -1502,17 +1493,17 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
 
     char build_cwd[PATH_MAX];
     if (!getcwd(build_cwd, sizeof(build_cwd))) {
-        fprintf(stderr, "Error: getcwd failed: %s\n", strerror(errno));
-        free(pkg_name);
-        free(pkg_version);
-        goto build_cleanup;
+      ui_error("getcwd failed: %s", strerror(errno));
+      free(pkg_name);
+      free(pkg_version);
+      goto build_cleanup;
     }
 
     if (chdir(pkgdir) < 0) {
-        fprintf(stderr, "Error: cannot chdir to %s: %s\n", pkgdir, strerror(errno));
-        free(pkg_name);
-        free(pkg_version);
-        goto build_cleanup;
+      ui_error("cannot chdir to %s: %s", pkgdir, strerror(errno));
+      free(pkg_name);
+      free(pkg_version);
+      goto build_cleanup;
     }
 
     char *tar_argv[] = {
@@ -1525,11 +1516,11 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
     };
 
     if (exec_run(tar_argv) != 0) {
-        fprintf(stderr, "Error: tar failed to create package.\n");
-        chdir(build_cwd);
-        free(pkg_name);
-        free(pkg_version);
-        goto build_cleanup;
+      ui_error("tar failed to create package");
+      chdir(build_cwd);
+      free(pkg_name);
+      free(pkg_version);
+      goto build_cleanup;
     }
 
     chdir(build_cwd);
@@ -1543,21 +1534,20 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
 
     int output_existed = fs_file_exists(output_path);
     if (fs_copy_file(built_path, output_path) < 0) {
-        fprintf(stderr, "Error: cannot write output package: %s\n",
-                strerror(errno));
-        if (!output_existed)
-            unlink(output_path);
-        free(pkg_name);
-        free(pkg_version);
-        goto build_cleanup;
+      ui_error("cannot write output package: %s", strerror(errno));
+      if (!output_existed)
+        unlink(output_path);
+      free(pkg_name);
+      free(pkg_version);
+      goto build_cleanup;
     }
 
     char hash[65];
     if (sha256_file(output_path, hash, sizeof(hash)) == 0) {
-        ui_print(COLOR_GREEN, "Successfully built %s\n", output_path);
-        ui_print(COLOR_CYAN, "  sha256: %s\n", hash);
+      ui_success("Successfully built %s", output_path);
+      ui_info("  sha256: %s", hash);
     } else {
-        ui_print(COLOR_GREEN, "Successfully built %s\n", output_path);
+      ui_success("Successfully built %s", output_path);
     }
 
     if (add_to_repo) {
@@ -1575,9 +1565,7 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         }
 
         if (repo_has_entry) {
-            ui_print(COLOR_YELLOW,
-                     "  Warning: [[%s]] already in repository.toml; skipping\n",
-                     pkg_name);
+          ui_warning("  [[%s]] already in repository.toml; skipping", pkg_name);
         } else {
             FILE *repo_fp = fopen(repo_path, "a");
             if (!repo_fp) {
@@ -1614,9 +1602,9 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
             fprintf(stderr, "Warning: cannot copy package to packages/: %s\n",
                     strerror(errno));
         } else if (!repo_has_entry) {
-            ui_print(COLOR_GREEN, "  Added to repository.toml and packages/\n");
+          ui_success("  Added to repository.toml and packages/");
         } else {
-            ui_print(COLOR_GREEN, "  Copied to packages/\n");
+          ui_success("  Copied to packages/");
         }
     }
 
@@ -1633,9 +1621,9 @@ build_cleanup:
         fs_remove_directory(srcdir);
         fs_remove_directory(pkgdir);
     } else {
-        ui_print(COLOR_YELLOW, "Keeping work directories:\n");
-        ui_print(COLOR_YELLOW, "  SRCDIR: %s\n", srcdir);
-        ui_print(COLOR_YELLOW, "  PKGDIR: %s\n", pkgdir);
+      ui_warning("Keeping work directories:");
+      ui_info("  SRCDIR: %s", srcdir);
+      ui_info("  PKGDIR: %s", pkgdir);
     }
 
     return ret;

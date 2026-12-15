@@ -22,13 +22,23 @@ void str_free_array(char **arr, int count);
 
 #define COLOR_RESET   "\033[0m"
 #define COLOR_BOLD    "\033[1m"
+#define COLOR_DIM     "\033[2m"
 #define COLOR_RED     "\033[31m"
 #define COLOR_GREEN   "\033[32m"
 #define COLOR_YELLOW  "\033[33m"
 #define COLOR_BLUE    "\033[34m"
+#define COLOR_MAGENTA "\033[35m"
 #define COLOR_CYAN    "\033[36m"
 
 void ui_print(const char *color, const char *fmt, ...);
+void ui_banner(const char *title);
+void ui_section(const char *title);
+void ui_success(const char *fmt, ...);
+void ui_error(const char *fmt, ...);
+void ui_warning(const char *fmt, ...);
+void ui_info(const char *fmt, ...);
+void ui_step(const char *fmt, ...);
+void ui_progress(int current, int total, const char *label);
 int ui_confirm(const char *prompt);
 
 int hooks_allowed(void);

@@ -47,49 +47,57 @@ int mcx_interrupted(void) {
 }
 
 static void print_help(const char *progname) {
-    printf("mcx - The Mercury Package Manager\n");
-    printf("Version: %s\n\n", mcx_version());
-    printf("Usage: %s [options] <command> [arguments]\n", progname);
-    printf("\n");
-    printf("Options:\n");
-    printf("  -ROOT=<dir>   Set the install root directory (default: /)\n");
-    printf("  --allow-hooks Allow package hook scripts to run (disabled by default)\n");
-    printf("  --user=<name> Drop privileges to the given user before operating\n");
-    printf("  -y            Skip interactive confirmation prompts\n");
-    printf("\n");
-    printf("Commands:\n");
-    printf("  install <name>\n");
+    ui_banner("mcx - The Mercury Package Manager");
+    printf(COLOR_DIM "  Version: %s\n\n" COLOR_RESET, mcx_version());
+    printf(COLOR_DIM "  Usage: %s [options] <command> [arguments]\n\n" COLOR_RESET, progname);
+
+    ui_section("Global Options");
+    printf("  " COLOR_BOLD "-ROOT=<dir>" COLOR_RESET "   Set the install root directory (default: /)\n");
+    printf("  " COLOR_BOLD "--allow-hooks" COLOR_RESET " Allow package hook scripts to run (disabled by default)\n");
+    printf("  " COLOR_BOLD "--user=<name>" COLOR_RESET " Drop privileges to the given user before operating\n");
+    printf("  " COLOR_BOLD "-y" COLOR_RESET "              Skip interactive confirmation prompts\n");
+    printf("  " COLOR_BOLD "--version" COLOR_RESET "         Show the version of mcx\n\n");
+
+    ui_section("Commands");
+    printf("  " COLOR_BOLD "install <name>" COLOR_RESET "\n");
     printf("              Install a package by name (resolved from repository)\n");
-    printf("  install --from-archive <file.mcx>\n");
+    printf("  " COLOR_BOLD "install --from-archive <file.mcx>" COLOR_RESET "\n");
     printf("              Install directly from a local .mcx archive\n");
-    printf("  remove <name>\n");
+    printf("  " COLOR_BOLD "remove <name>" COLOR_RESET "\n");
     printf("              Remove an installed package\n");
-    printf("  query <name>\n");
+    printf("  " COLOR_BOLD "query <name>" COLOR_RESET "\n");
     printf("              Show installed package information\n");
-    printf("  files <name>\n");
+    printf("  " COLOR_BOLD "files <name>" COLOR_RESET "\n");
     printf("              List files owned by a package\n");
-    printf("  owns <path>\n");
+    printf("  " COLOR_BOLD "owns <path>" COLOR_RESET "\n");
     printf("              Show which package owns a file\n");
-    printf("  list\n");
+    printf("  " COLOR_BOLD "list" COLOR_RESET "\n");
     printf("              List all installed packages\n");
-    printf("  search <name>\n");
+    printf("  " COLOR_BOLD "search <name>" COLOR_RESET "\n");
     printf("              Show package information from the repository\n");
-    printf("  repo\n");
+    printf("  " COLOR_BOLD "repo" COLOR_RESET "\n");
     printf("              Show the repository URL\n");
-    printf("  packages\n");
+    printf("  " COLOR_BOLD "packages" COLOR_RESET "\n");
     printf("              List all available packages in the repository\n");
-    printf("  update\n");
+    printf("  " COLOR_BOLD "update" COLOR_RESET "\n");
     printf("              Update the repository and all installed packages\n");
-    printf("  rollback\n");
+    printf("  " COLOR_BOLD "rollback" COLOR_RESET "\n");
     printf("              Rollback the last failed transaction\n");
-    printf("  clean\n");
+    printf("  " COLOR_BOLD "clean" COLOR_RESET "\n");
     printf("              Clean the package cache\n");
-    printf("  build <script.sh>\n");
+    printf("  " COLOR_BOLD "build <script.sh>" COLOR_RESET "\n");
     printf("              Build a .mcx package from a shell script (uses bwrap)\n");
-    printf("  version\n");
-    printf("              Show the version of mcx\n");
-    printf("  help\n");
+    printf("  " COLOR_BOLD "help" COLOR_RESET "\n");
     printf("              Show this help\n");
+
+    printf("\n");
+    ui_section("Examples");
+    printf("  " COLOR_CYAN "%s install firefox" COLOR_RESET "\n", progname);
+    printf("  " COLOR_CYAN "%s -y install --from-archive ./firefox-120-1.mcx" COLOR_RESET "\n", progname);
+    printf("  " COLOR_CYAN "%s remove firefox" COLOR_RESET "\n", progname);
+    printf("  " COLOR_CYAN "%s build ./recipes/firefox.sh" COLOR_RESET "\n", progname);
+    printf("  " COLOR_CYAN "%s -ROOT=/home/user/mcx list" COLOR_RESET "\n", progname);
+    printf("\n");
 }
 
 static int cmd_install(int argc, char *argv[]) {
@@ -326,6 +334,9 @@ int main(int argc, char *argv[]) {
             g_from_archive = 1;
         } else if (strcmp(argv[i], "-y") == 0) {
             g_noconfirm = 1;
+        } else if (strcmp(argv[i], "--version") == 0) {
+            printf("%s\n", mcx_version());
+            return EXIT_SUCCESS;
         } else if (cmd_index < 0) {
             cmd_index = i;
         }
@@ -339,16 +350,13 @@ int main(int argc, char *argv[]) {
     install_signal_handlers();
 
     if (getuid() == 0) {
-        fprintf(stderr,
-                "Warning: running as root is discouraged. "
-                "Use -ROOT=<dir> to install to a user-owned directory, "
-                "or --user=<name> to drop privileges.\n");
+        ui_warning("Running as root is discouraged. Use -ROOT=<dir> to install to a user-owned directory, or --user=<name> to drop privileges.");
     }
 
     const char *root = cfg_root();
 
     if (cfg_load_repo_config(root) < 0) {
-        fprintf(stderr, "Failed to load repository configuration\n");
+        ui_error("Failed to load repository configuration");
         return EXIT_FAILURE;
     }
 
@@ -389,18 +397,19 @@ int main(int argc, char *argv[]) {
         return EXIT_FAILURE;
     }
 
-    if (!repo_init(NULL)) {
-        fprintf(stderr, "Warning: failed to load repository configuration\n");
-    }
-
     if (g_interrupted) {
-        ui_print(COLOR_YELLOW, "\nInterrupted.\n");
+        ui_warning("Interrupted.");
         return EXIT_FAILURE;
     }
 
     int ret;
+    int repo_initialized = 0;
 
     if (strcmp(command, "install") == 0) {
+        if (!repo_init(NULL)) {
+            ui_warning("Failed to load repository configuration");
+        }
+        repo_initialized = 1;
         ret = cmd_install(cmd_argc, cmd_argv);
     } else if (strcmp(command, "remove") == 0) {
         ret = cmd_remove(cmd_argc, cmd_argv);
@@ -413,10 +422,22 @@ int main(int argc, char *argv[]) {
     } else if (strcmp(command, "list") == 0) {
         ret = cmd_list(cmd_argc, cmd_argv);
     } else if (strcmp(command, "search") == 0) {
+        if (!repo_init(NULL)) {
+            ui_warning("Failed to load repository configuration");
+        }
+        repo_initialized = 1;
         ret = cmd_search(cmd_argc, cmd_argv);
     } else if (strcmp(command, "repo") == 0) {
+        if (!repo_init(NULL)) {
+            ui_warning("Failed to load repository configuration");
+        }
+        repo_initialized = 1;
         ret = cmd_repo(cmd_argc, cmd_argv);
     } else if (strcmp(command, "packages") == 0) {
+        if (!repo_init(NULL)) {
+            ui_warning("Failed to load repository configuration");
+        }
+        repo_initialized = 1;
         ret = cmd_packages(cmd_argc, cmd_argv);
     } else if (strcmp(command, "update") == 0) {
         ret = cmd_update(cmd_argc, cmd_argv);
@@ -432,7 +453,9 @@ int main(int argc, char *argv[]) {
         ret = EXIT_FAILURE;
     }
 
-    repo_cleanup();
+    if (repo_initialized) {
+        repo_cleanup();
+    }
     db_cleanup();
     return ret;
 }
