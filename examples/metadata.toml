@@ -1,19 +1,27 @@
-name = "hello"
-version = "2.12.0"
-release = 1
-description = "Produces a familiar and friendly greeting"
-license = "GPL-3.0-or-later"
-dependencies = ["glibc"]
-conflicts = []
+name = "<PACKAGE_NAME>"
+version = "<PACKAGE_VERSION>"
+release = <RELEASE_NUMBER>
+description = "<PACKAGE_DESCRIPTION>"
+license = "<PACKAGE_LICENSE>"
+dependencies = ["<DEPENDENCY_ONE>", "<DEPENDENCY_TWO>"]
+conflicts = ["<CONFLICT_ONE>", "<CONFLICT_TWO>"]
 
 pre-install = """
+<SCRIPT>
+<SCRIPT>
 """
 
 post-install = """
+<SCRIPT>
+<SCRIPT>
 """
 
 pre-remove = """
+<SCRIPT>
+<SCRIPT>
 """
 
 post-remove = """
+<SCRIPT>
+<SCRIPT>
 """

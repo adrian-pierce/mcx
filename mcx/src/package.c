@@ -95,7 +95,7 @@ static int pkg_run_hook(const char *hook_name, const char *script) {
     }
 
     char *argv[] = { "sh", script_path, NULL };
-    int ret = exec_run_sandboxed(argv);
+    int ret = exec_run(argv);
     if (ret != 0) {
         fprintf(stderr, "Hook %s exited with status %d\n", hook_name, ret);
         return -1;
@@ -724,29 +724,21 @@ int mcx_install(const char *name, int noconf) {
     } else if (pkg_validate(filename)) {
         archive_path = filename;
     } else {
-        char repo_packages_path[PATH_MAX];
-        snprintf(repo_packages_path, sizeof(repo_packages_path),
-                 "packages/%s", filename);
+        ui_step("Downloading %s...", pkg->name);
 
-        if (pkg_validate(repo_packages_path)) {
-            archive_path = repo_packages_path;
-            ui_success("Found package in local packages/ folder: %s",
-                       repo_packages_path);
-        } else {
-          ui_step("Downloading %s...", pkg->name);
+        char url[PATH_MAX * 2];
+        snprintf(url, sizeof(url),
+                 "https://github.com/adrian-pierce/mcx/releases/download/x86_64/%s",
+                 filename);
 
-          char url[PATH_MAX * 2];
-          snprintf(url, sizeof(url), "%s/packages/%s", repo_url(), filename);
-
-          char *argv[] = {"curl",      "-L", "-s", "-o", (char *)cached_path,
-                          (char *)url, NULL};
-          if (exec_run_sandboxed(argv) != 0) {
+        char *argv[] = {"curl",      "-L", "-s", "-o", (char *)cached_path,
+                        (char *)url, NULL};
+        if (exec_run_sandboxed(argv) != 0) {
             ui_error("failed to download %s", filename);
             return -1;
-          }
-
-            archive_path = cached_path;
         }
+
+        archive_path = cached_path;
     }
 
     if (pkg->sha256 && pkg->sha256[0] && archive_path) {
@@ -1389,6 +1381,9 @@ int mcx_build(const char *script_path, int keep_workdir, int no_sandbox,
         BWRAP_APPEND("--setenv");
         BWRAP_APPEND("PKGDIR");
         BWRAP_APPEND("/pkg");
+        BWRAP_APPEND("--setenv");
+        BWRAP_APPEND("TMPDIR");
+        BWRAP_APPEND("/tmp");
 
         char sandbox_script_path[PATH_MAX];
         snprintf(sandbox_script_path, sizeof(sandbox_script_path), "/src/%s", script_basename);

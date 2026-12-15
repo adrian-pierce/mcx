@@ -66,7 +66,7 @@ const char *cfg_cache_dir(void) {
     return cache_dir;
 }
 
-static int allow_hooks = 0;
+static int allow_hooks = 1;
 
 int hooks_allowed(void) {
     return allow_hooks;

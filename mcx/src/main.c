@@ -53,7 +53,8 @@ static void print_help(const char *progname) {
 
     ui_section("Global Options");
     printf("  " COLOR_BOLD "-ROOT=<dir>" COLOR_RESET "   Set the install root directory (default: /)\n");
-    printf("  " COLOR_BOLD "--allow-hooks" COLOR_RESET " Allow package hook scripts to run (disabled by default)\n");
+    printf("  " COLOR_BOLD "--allow-hooks" COLOR_RESET " Allow package hook scripts to run (enabled by default)\n");
+    printf("  " COLOR_BOLD "--no-hooks" COLOR_RESET "      Disable package hook scripts\n");
     printf("  " COLOR_BOLD "--user=<name>" COLOR_RESET " Drop privileges to the given user before operating\n");
     printf("  " COLOR_BOLD "-y" COLOR_RESET "              Skip interactive confirmation prompts\n");
     printf("  " COLOR_BOLD "--version" COLOR_RESET "         Show the version of mcx\n\n");
@@ -320,6 +321,8 @@ int main(int argc, char *argv[]) {
             cfg_set_root(argv[i] + 6);
         } else if (strcmp(argv[i], "--allow-hooks") == 0) {
             set_allow_hooks(1);
+        } else if (strcmp(argv[i], "--no-hooks") == 0) {
+            set_allow_hooks(0);
         } else if (strcmp(argv[i], "--keep-workdir") == 0) {
             g_keep_workdir = 1;
         } else if (strcmp(argv[i], "--no-sandbox") == 0) {

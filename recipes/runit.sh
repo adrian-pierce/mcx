@@ -11,7 +11,7 @@ for arg in "$@"; do
 done
 
 if [ "$NOCONFIRM" != "1" ]; then
-    echo "IMPORTANT: Make sure these binaries are present: gcc make sed install curl sha256sum tar gzip"
+    echo "IMPORTANT: Make sure build and runtime dependencies for runit is present."
     printf "Continue? [y/N]: "
     read -r ans || ans=""
     case "$ans" in
@@ -67,4 +67,10 @@ description = "A UNIX init scheme with service supervision"
 license = "BSD-3-Clause"
 dependencies = []
 conflicts = []
+
+pre-remove = """
+case "$(cat /proc/1/comm 2>/dev/null)" in
+    runit-init) exit 1 ;;
+esac
+"""
 EOF

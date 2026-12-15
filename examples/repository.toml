@@ -1,4 +1,9 @@
-[[hello]]
-version = "2.12.0"
-release = 1
-sha256 = "<INSERT_SHA256_SUM_HERE>"
+[[<PACKAGE_NAME>]]
+version = "<PACKAGE_VERSION>"
+release = <PACKAGE_RELEASE>
+sha256 = "<PACKAGE_SHA256_SUM>"
+
+[[<PACKAGE_NAME>]]
+version = "<PACKAGE_VERSION>"
+release = <PACKAGE_RELEASE>
+sha256 = "<PACKAGE_SHA256_SUM>"
