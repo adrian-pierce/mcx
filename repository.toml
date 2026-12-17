@@ -6,7 +6,7 @@ sha256 = "5f3a6b53ac43f759908eb48adc963d99c7ef5cc7355d116ce8ff6b991013dbe1"
 [[linux-firmware]]
 version = "20261217"
 release = 1
-sha256 = "8b7b24323acfd031ed2ef9f70000b3819751d709e0ec7db971f8faef30958672"
+sha256 = "4c59d98001e409e2098c9debe50ee8caa10e5746cdab446c8c7018e2b7b3d38e"
 
 [[runit]]
 version = "2.3.1"

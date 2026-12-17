@@ -32,7 +32,7 @@ git checkout FETCH_HEAD
 VER=$(git log -1 --format=%cd --date=format:%Y%m%d)
 
 rm -rf .git
-cp -a . "$PKGDIR"/
+make install DESTDIR="$PKGDIR"
 
 cat > "$PKGDIR/metadata.toml" <<EOF
 name = "linux-firmware"
