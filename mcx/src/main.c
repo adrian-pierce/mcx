@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <signal.h>
 #include <limits.h>
 #include <sys/types.h>
@@ -60,8 +61,8 @@ static void print_help(const char *progname) {
     printf("  " COLOR_BOLD "--version" COLOR_RESET "         Show the version of mcx\n\n");
 
     ui_section("Commands");
-    printf("  " COLOR_BOLD "install <name>" COLOR_RESET "\n");
-    printf("              Install a package by name (resolved from repository)\n");
+    printf("  " COLOR_BOLD "install <name> [name...]" COLOR_RESET "\n");
+    printf("              Install one or more packages by name (resolved from repository)\n");
     printf("  " COLOR_BOLD "install --from-archive <file.mcx>" COLOR_RESET "\n");
     printf("              Install directly from a local .mcx archive\n");
     printf("  " COLOR_BOLD "remove <name>" COLOR_RESET "\n");
@@ -94,6 +95,7 @@ static void print_help(const char *progname) {
     printf("\n");
     ui_section("Examples");
     printf("  " COLOR_CYAN "%s install firefox" COLOR_RESET "\n", progname);
+    printf("  " COLOR_CYAN "%s install firefox thunderbird" COLOR_RESET "\n", progname);
     printf("  " COLOR_CYAN "%s -y install --from-archive ./firefox-120-1.mcx" COLOR_RESET "\n", progname);
     printf("  " COLOR_CYAN "%s remove firefox" COLOR_RESET "\n", progname);
     printf("  " COLOR_CYAN "%s build ./recipes/firefox.sh" COLOR_RESET "\n", progname);
@@ -103,35 +105,56 @@ static void print_help(const char *progname) {
 
 static int cmd_install(int argc, char *argv[]) {
 
-    int target_index = -1;
-    for (int i = 1; i < argc; i++) {
-        if (argv[i][0] != '-') {
-            target_index = i;
-            break;
-        }
-    }
-
-    if (target_index < 0) {
-        fprintf(stderr, "Error: missing package name or archive path\n");
-        print_help(argv[0]);
-        return EXIT_FAILURE;
-    }
-
     if (g_from_archive) {
 
-        if (pkg_do_install(argv[target_index]) != 0) {
-            fprintf(stderr, "Failed to install archive %s\n", argv[target_index]);
+        int archive_index = -1;
+        for (int i = 1; i < argc; i++) {
+            if (argv[i][0] != '-') {
+                archive_index = i;
+                break;
+            }
+        }
+
+        if (archive_index < 0) {
+            fprintf(stderr, "Error: missing archive path\n");
+            print_help(argv[0]);
+            return EXIT_FAILURE;
+        }
+
+        if (pkg_do_install(argv[archive_index]) != 0) {
+            fprintf(stderr, "Failed to install archive %s\n", argv[archive_index]);
             return EXIT_FAILURE;
         }
         return EXIT_SUCCESS;
     }
 
-    if (mcx_install(argv[target_index], g_noconfirm) != 0) {
-        fprintf(stderr, "Failed to install package %s\n", argv[target_index]);
+    /* Collect all package names (pacman style: mcx install pkg1 pkg2 ...) */
+    char *pkg_names[64];
+    int pkg_count = 0;
+
+    for (int i = 1; i < argc; i++) {
+        if (argv[i][0] != '-') {
+            if (pkg_count < 64) {
+                pkg_names[pkg_count++] = argv[i];
+            }
+        }
+    }
+
+    if (pkg_count == 0) {
+        fprintf(stderr, "Error: missing package name\n");
+        print_help(argv[0]);
         return EXIT_FAILURE;
     }
 
-    return EXIT_SUCCESS;
+    int any_failed = 0;
+    for (int j = 0; j < pkg_count; j++) {
+        if (mcx_install(pkg_names[j], g_noconfirm) != 0) {
+            fprintf(stderr, "Failed to install package %s\n", pkg_names[j]);
+            any_failed = 1;
+        }
+    }
+
+    return any_failed ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
 static int cmd_remove(int argc, char *argv[]) {
@@ -313,6 +336,32 @@ static int cmd_build(int argc, char *argv[]) {
     return EXIT_SUCCESS;
 }
 
+static char g_repo_path[PATH_MAX * 2] = "";
+
+static int ensure_repository_toml(void) {
+    const char *cache_dir = cfg_cache_dir();
+    snprintf(g_repo_path, sizeof(g_repo_path), "%s/repository.toml", cache_dir);
+
+    if (fs_file_exists(g_repo_path)) {
+        return 0;
+    }
+
+    ui_download_start("Downloading repository index");
+
+    if (download_file(
+            "https://raw.githubusercontent.com/adrian-pierce/mcx/main/repository.toml",
+            g_repo_path) != 0) {
+        ui_download_stop();
+        ui_warning("failed to download repository index (continuing without it)");
+        return -1;
+    }
+
+    ui_download_stop();
+
+    ui_success("Repository index downloaded.");
+    return 0;
+}
+
 int main(int argc, char *argv[]) {
     const char *drop_user = NULL;
     int cmd_index = -1;
@@ -409,7 +458,8 @@ int main(int argc, char *argv[]) {
     int repo_initialized = 0;
 
     if (strcmp(command, "install") == 0) {
-        if (!repo_init(NULL)) {
+        ensure_repository_toml();
+        if (!repo_init(g_repo_path)) {
             ui_warning("Failed to load repository configuration");
         }
         repo_initialized = 1;
@@ -425,19 +475,22 @@ int main(int argc, char *argv[]) {
     } else if (strcmp(command, "list") == 0) {
         ret = cmd_list(cmd_argc, cmd_argv);
     } else if (strcmp(command, "search") == 0) {
-        if (!repo_init(NULL)) {
+        ensure_repository_toml();
+        if (!repo_init(g_repo_path)) {
             ui_warning("Failed to load repository configuration");
         }
         repo_initialized = 1;
         ret = cmd_search(cmd_argc, cmd_argv);
     } else if (strcmp(command, "repo") == 0) {
-        if (!repo_init(NULL)) {
+        ensure_repository_toml();
+        if (!repo_init(g_repo_path)) {
             ui_warning("Failed to load repository configuration");
         }
         repo_initialized = 1;
         ret = cmd_repo(cmd_argc, cmd_argv);
     } else if (strcmp(command, "packages") == 0) {
-        if (!repo_init(NULL)) {
+        ensure_repository_toml();
+        if (!repo_init(g_repo_path)) {
             ui_warning("Failed to load repository configuration");
         }
         repo_initialized = 1;

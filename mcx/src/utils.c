@@ -9,6 +9,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -37,6 +38,140 @@ char *mem_strdup(const char *s) {
     char *dup = strdup(s);
     if (!dup) { perror("strdup"); return NULL; }
     return dup;
+}
+
+static volatile int g_spinner_running = 0;
+static pthread_t g_spinner_thread;
+
+static void *ui_download_spinner(void *arg) {
+    const char *frames = "|/-\\";
+    int i = 0;
+    const char *msg = (const char *)arg;
+    while (g_spinner_running) {
+        printf("\r:: %s... %c", msg, frames[i]);
+        fflush(stdout);
+        i = (i + 1) % 4;
+        usleep(100000);
+    }
+    printf("\r:: %s... done    \n", msg);
+    fflush(stdout);
+    return NULL;
+}
+
+void ui_download_start(const char *msg) {
+    g_spinner_running = 1;
+    pthread_create(&g_spinner_thread, NULL, ui_download_spinner, (void *)msg);
+}
+
+void ui_download_stop(void) {
+    g_spinner_running = 0;
+    pthread_join(g_spinner_thread, NULL);
+}
+
+static int aria2c_available(void) {
+    const char *path = getenv("PATH");
+    if (!path) path = "/usr/bin:/bin";
+    char *path_copy = strdup(path);
+    if (!path_copy) return 0;
+    char *saveptr = NULL;
+    char *dir = strtok_r(path_copy, ":", &saveptr);
+    int found = 0;
+    while (dir) {
+        char full[PATH_MAX];
+        snprintf(full, sizeof(full), "%s/aria2c", dir);
+        if (access(full, X_OK) == 0) {
+            found = 1;
+            break;
+        }
+        dir = strtok_r(NULL, ":", &saveptr);
+    }
+    free(path_copy);
+    return found;
+}
+
+int download_file(const char *url, const char *dest) {
+    if (aria2c_available()) {
+        /* Split dest into directory and filename for aria2c */
+        char dest_copy[PATH_MAX * 2];
+        strncpy(dest_copy, dest, sizeof(dest_copy) - 1);
+        dest_copy[sizeof(dest_copy) - 1] = '\0';
+
+        char *last_slash = strrchr(dest_copy, '/');
+        char dir[PATH_MAX * 2];
+        char fname[PATH_MAX];
+
+        if (last_slash) {
+            *last_slash = '\0';
+            strncpy(dir, dest_copy, sizeof(dir) - 1);
+            dir[sizeof(dir) - 1] = '\0';
+            strncpy(fname, last_slash + 1, sizeof(fname) - 1);
+            fname[sizeof(fname) - 1] = '\0';
+        } else {
+            strncpy(dir, ".", sizeof(dir) - 1);
+            dir[sizeof(dir) - 1] = '\0';
+            strncpy(fname, dest_copy, sizeof(fname) - 1);
+            fname[sizeof(fname) - 1] = '\0';
+        }
+
+        char dir_arg[PATH_MAX * 2 + 16];
+        snprintf(dir_arg, sizeof(dir_arg), "--dir=%s", dir);
+
+        pid_t pid = fork();
+        if (pid < 0) { perror("fork"); return -1; }
+
+        if (pid == 0) {
+            int devnull = open("/dev/null", O_WRONLY);
+            if (devnull >= 0) {
+                dup2(devnull, STDOUT_FILENO);
+                dup2(devnull, STDERR_FILENO);
+                close(devnull);
+            }
+            char *argv[] = {"aria2c", "-x", "8", "-s", "8", "-c",
+                            dir_arg, "-o", fname, (char *)url, NULL};
+            execvp(argv[0], argv);
+            perror("execvp");
+            _exit(127);
+        }
+
+        int status = 0;
+        while (waitpid(pid, &status, 0) < 0) {
+            if (errno == EINTR) continue;
+            perror("waitpid");
+            return -1;
+        }
+
+        if (WIFEXITED(status)) return WEXITSTATUS(status);
+        if (WIFSIGNALED(status)) return -1;
+        return -1;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) { perror("fork"); return -1; }
+
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        char *argv[] = {"curl", "-L", "-s", "--compressed", "-o",
+                        (char *)dest, (char *)url, NULL};
+        execvp(argv[0], argv);
+        perror("execvp");
+        _exit(127);
+    }
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno == EINTR) continue;
+        perror("waitpid");
+        return -1;
+    }
+
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return -1;
+    return -1;
 }
 
 static char install_root[PATH_MAX] = "/";
@@ -312,7 +447,7 @@ void ui_section(const char *title) {
 void ui_success(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    printf(COLOR_BOLD COLOR_GREEN ":: " COLOR_RESET COLOR_GREEN "✓ " COLOR_RESET);
+    printf(COLOR_BOLD COLOR_GREEN ":: " COLOR_RESET COLOR_GREEN);
     vprintf(fmt, ap);
     va_end(ap);
     printf(COLOR_RESET "\n");
@@ -322,7 +457,7 @@ void ui_success(const char *fmt, ...) {
 void ui_error(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    printf(COLOR_BOLD COLOR_RED ":: " COLOR_RESET COLOR_RED "✗ " COLOR_RESET);
+    printf(COLOR_BOLD COLOR_RED ":: " COLOR_RESET COLOR_RED);
     vprintf(fmt, ap);
     va_end(ap);
     printf(COLOR_RESET "\n");
@@ -332,7 +467,7 @@ void ui_error(const char *fmt, ...) {
 void ui_warning(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    printf(COLOR_BOLD COLOR_YELLOW ":: " COLOR_RESET COLOR_YELLOW "! " COLOR_RESET);
+    printf(COLOR_BOLD COLOR_YELLOW ":: " COLOR_RESET COLOR_YELLOW);
     vprintf(fmt, ap);
     va_end(ap);
     printf(COLOR_RESET "\n");
@@ -342,7 +477,7 @@ void ui_warning(const char *fmt, ...) {
 void ui_info(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    printf(COLOR_BOLD COLOR_CYAN ":: " COLOR_RESET COLOR_CYAN "→ " COLOR_RESET);
+    printf(COLOR_BOLD COLOR_CYAN ":: " COLOR_RESET COLOR_CYAN);
     vprintf(fmt, ap);
     va_end(ap);
     printf(COLOR_RESET "\n");
@@ -373,7 +508,7 @@ void ui_progress(int current, int total, const char *label) {
 }
 
 int ui_confirm(const char *prompt) {
-    printf(COLOR_BOLD COLOR_CYAN "? " COLOR_RESET "%s " COLOR_RESET
+    printf(COLOR_BOLD COLOR_CYAN "%s " COLOR_RESET
            COLOR_BOLD "[" COLOR_RESET COLOR_GREEN "y" COLOR_RESET COLOR_BOLD "/" COLOR_RESET COLOR_RED "N" COLOR_RESET COLOR_BOLD "] " COLOR_RESET, prompt);
     fflush(stdout);
     char buf[16];

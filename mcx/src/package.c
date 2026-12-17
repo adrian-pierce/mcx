@@ -695,22 +695,26 @@ int pkg_do_install(const char *archive_path) {
 int mcx_install(const char *name, int noconf) {
     repo_list_t *list = repo_list();
     int idx = repo_find(name);
-    if (idx < 0) {
-      ui_error("package '%s' not found in repository", name);
-      return -1;
-    }
-
-    if (db_installed(name)) {
-      ui_success("Package %s is already installed (%s-%d)", name,
-                 list->packages[idx].version, list->packages[idx].release);
-      return 0;
-    }
-
-    repo_pkg_t *pkg = &list->packages[idx];
 
     char filename[PATH_MAX];
-    snprintf(filename, sizeof(filename), "%s-%s-%d.mcx",
-             pkg->name, pkg->version, pkg->release);
+    const char *pkg_sha256 = NULL;
+    const char *display_name = name;
+
+    if (idx >= 0) {
+        repo_pkg_t *pkg = &list->packages[idx];
+        snprintf(filename, sizeof(filename), "%s-%s-%d.mcx",
+                 pkg->name, pkg->version, pkg->release);
+        pkg_sha256 = pkg->sha256;
+        display_name = pkg->name;
+
+        if (db_installed(pkg->name)) {
+            ui_success("Package %s is already installed (%s-%d)",
+                       pkg->name, pkg->version, pkg->release);
+            return 0;
+        }
+    } else {
+        snprintf(filename, sizeof(filename), "%s", name);
+    }
 
     const char *cache_dir = cfg_cache_dir();
 
@@ -724,46 +728,44 @@ int mcx_install(const char *name, int noconf) {
     } else if (pkg_validate(filename)) {
         archive_path = filename;
     } else {
-        ui_step("Downloading %s...", pkg->name);
-
         char url[PATH_MAX * 2];
         snprintf(url, sizeof(url),
                  "https://github.com/adrian-pierce/mcx/releases/download/x86_64/%s",
                  filename);
 
-        char *argv[] = {"curl",      "-L", "-s", "-o", (char *)cached_path,
-                        (char *)url, NULL};
-        if (exec_run_sandboxed(argv) != 0) {
+        ui_download_start("Downloading");
+        if (download_file(url, cached_path) != 0) {
             ui_error("failed to download %s", filename);
             return -1;
         }
+        ui_download_stop();
 
         archive_path = cached_path;
     }
 
-    if (pkg->sha256 && pkg->sha256[0] && archive_path) {
+    if (pkg_sha256 && pkg_sha256[0] && archive_path) {
         char actual_hash[65];
         if (sha256_file(archive_path, actual_hash, sizeof(actual_hash)) == 0) {
-            if (strcmp(actual_hash, pkg->sha256) != 0) {
-              ui_error("SHA-256 mismatch for %s", filename);
-              ui_info("  Expected: %s", pkg->sha256);
-              ui_info("  Got:      %s", actual_hash);
-              if (archive_path == cached_path)
-                unlink(cached_path);
-              return -1;
+            if (strcmp(actual_hash, pkg_sha256) != 0) {
+                ui_error("SHA-256 mismatch for %s", filename);
+                ui_info("  Expected: %s", pkg_sha256);
+                ui_info("  Got:      %s", actual_hash);
+                if (archive_path == cached_path)
+                    unlink(cached_path);
+                return -1;
             }
             ui_success("SHA-256 verified");
         } else {
-          ui_error("SHA-256 verification unavailable for %s", filename);
-          if (archive_path == cached_path)
-            unlink(cached_path);
-          return -1;
+            ui_error("SHA-256 verification unavailable for %s", filename);
+            if (archive_path == cached_path)
+                unlink(cached_path);
+            return -1;
         }
     }
 
-    if (!noconf && !ui_confirm(name)) {
-      ui_warning("Installation cancelled by user.");
-      return -1;
+    if (!noconf && !ui_confirm(display_name)) {
+        ui_warning("Installation cancelled by user.");
+        return -1;
     }
 
     return pkg_do_install(archive_path);
@@ -982,7 +984,24 @@ int mcx_search(const char *name) {
 
 int mcx_update(void) {
   ui_step("Updating repository...");
-  if (!repo_init(NULL)) {
+
+  const char *cache_dir = cfg_cache_dir();
+  char repo_path[PATH_MAX * 2];
+  snprintf(repo_path, sizeof(repo_path), "%s/repository.toml", cache_dir);
+
+  if (!fs_file_exists(repo_path)) {
+    ui_download_start("Downloading repository index");
+    if (download_file(
+            "https://raw.githubusercontent.com/adrian-pierce/mcx/main/repository.toml",
+            repo_path) != 0) {
+        ui_warning("failed to download repository index (continuing without it)");
+    } else {
+        ui_success("Repository index downloaded.");
+    }
+    ui_download_stop();
+  }
+
+  if (!repo_init(repo_path)) {
     ui_warning("Failed to refresh repository configuration");
   }
 

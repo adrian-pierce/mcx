@@ -40,6 +40,9 @@ void ui_info(const char *fmt, ...);
 void ui_step(const char *fmt, ...);
 void ui_progress(int current, int total, const char *label);
 int ui_confirm(const char *prompt);
+void ui_download_start(const char *msg);
+void ui_download_stop(void);
+int download_file(const char *url, const char *dest);
 
 int hooks_allowed(void);
 void set_allow_hooks(int allowed);
