@@ -11,7 +11,6 @@ for arg in "$@"; do
 done
 
 if [ "$NOCONFIRM" != "1" ]; then
-    echo "IMPORTANT: Make sure build and runtime dependencies for Linux is present."
     printf "Continue? [y/N]: "
     read -r ans || ans=""
     case "$ans" in

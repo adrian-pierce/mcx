@@ -11,7 +11,6 @@ for arg in "$@"; do
 done
 
 if [ "$NOCONFIRM" != "1" ]; then
-    echo "IMPORTANT: Make sure these binaries are present: git tar gzip curl"
     printf "Continue? [y/N]: "
     read -r ans || ans=""
     case "$ans" in

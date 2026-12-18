@@ -12,3 +12,8 @@ sha256 = "4c59d98001e409e2098c9debe50ee8caa10e5746cdab446c8c7018e2b7b3d38e"
 version = "2.3.1"
 release = 1
 sha256 = "1c3e433924d4c371afb5b379d08a899a11b374576acc2dcbf1d83828063a9198"
+
+[[busybox-mkinitcpio]]
+version = "1.36.1"
+release = 1
+sha256 = "d6980ec80dea7e5e2bdbc6216dfbd3b0cb9fa41c78e234f5d201d771a362d8a8"
