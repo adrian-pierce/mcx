@@ -22,7 +22,7 @@ typedef struct {
 
 int mcx_install(const char *name, int noconf);
 
-int pkg_do_install(const char *archive_path);
+int pkg_do_install(const char *archive_path, int noconfirm);
 
 int mcx_remove(const char *name, int noconf);
 
@@ -34,7 +34,7 @@ int mcx_owns(const char *path);
 
 int mcx_search(const char *name);
 
-int mcx_update(void);
+int mcx_update(int noconfirm);
 
 int mcx_rollback(void);
 

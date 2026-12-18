@@ -8,7 +8,7 @@ void *mem_realloc(void *ptr, size_t size);
 char *mem_strdup(const char *s);
 
 const char *cfg_root(void);
-void cfg_set_root(const char *root);
+int cfg_set_root(const char *root);
 const char *cfg_cache_dir(void);
 
 int exec_run(char *const argv[]);
@@ -47,11 +47,8 @@ int download_file(const char *url, const char *dest);
 int hooks_allowed(void);
 void set_allow_hooks(int allowed);
 
-int cfg_load_repo_config(const char *root);
-
 const char *cfg_repo_url(void);
-
-void cfg_set_repo_url(const char *url);
+const char *cfg_repo_index_url(void);
 
 int mcx_interrupted(void);
 

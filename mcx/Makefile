@@ -2,4 +2,4 @@ CC=clang
 
 all:
 	@clear
-	@$(CC) src/*.c -o mcx -Iinclude -Wall -Wextra -Werror -Wpedantic -std=c23 -O3
+	@$(CC) src/*.c src/package/*.c -o mcx -Iinclude -Isrc/package -Wall -Wextra -Werror -Wpedantic -std=c23 -O3

@@ -3,6 +3,7 @@
 #include "repository.h"
 #include "utils.h"
 #include "fs.h"
+#include "toml.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,16 +11,6 @@
 #include <errno.h>
 
 static repo_list_t repo_pkgs;
-
-static char *trim_quotes(char *s) {
-    size_t len = strlen(s);
-    if (len >= 2 && ((s[0] == '"' && s[len - 1] == '"') ||
-                     (s[0] == '\'' && s[len - 1] == '\''))) {
-        s[len - 1] = '\0';
-        return s + 1;
-    }
-    return s;
-}
 
 bool repo_init(const char *config_path) {
     const char *path = config_path ? config_path : "./repository.toml";
@@ -31,100 +22,87 @@ bool repo_init(const char *config_path) {
         return false;
     }
 
-    repo_pkgs.count = 0;
+    repo_list_t parsed = {0};
     int capacity = 10;
-    repo_pkgs.packages = mem_alloc(capacity * sizeof(repo_pkg_t));
+    parsed.packages = mem_alloc((size_t)capacity * sizeof(repo_pkg_t));
+    if (!parsed.packages) { free(content); return false; }
+    memset(parsed.packages, 0, (size_t)capacity * sizeof(repo_pkg_t));
 
     repo_pkg_t *current = NULL;
-
     char *p = content;
     while (*p) {
-        while (*p && (*p == ' ' || *p == '\t')) p++;
-
-        if (p[0] == '[' && p[1] == '[') {
-            p += 2;
-            while (*p && (*p == ' ' || *p == '\t')) p++;
-
-            char *start = p;
-            while (*p && *p != ']' && *p != '\n') p++;
-            if (*p == ']') {
-                *p = '\0';
-                p++;
-                if (*p == ']') p++;
-
-                char *name = trim_quotes(start);
-
-                if (repo_pkgs.count >= capacity) {
-                    capacity *= 2;
-                    repo_pkgs.packages = mem_realloc(repo_pkgs.packages,
-                                                     capacity * sizeof(repo_pkg_t));
-                }
-
-                current = &repo_pkgs.packages[repo_pkgs.count];
-                current->name = mem_strdup(name);
-                current->version = mem_strdup("");
-                current->release = 0;
-                current->sha256 = NULL;
-                repo_pkgs.count++;
-            }
-        }
-
-        if (strncmp(p, "version", 7) == 0 && p[7] == ' ') {
-            const char *eq = p + 8;
-            while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
-            if (*eq == '=') {
-                eq++;
-                while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
-                if (*eq == '"' || *eq == '\'') {
-                    char quote = *eq++;
-                    const char *end = strchr(eq, quote);
-                    if (end && current) {
-                        size_t vlen = (size_t)(end - eq);
-                        free(current->version);
-                        current->version = mem_alloc(vlen + 1);
-                        memcpy(current->version, eq, vlen);
-                        current->version[vlen] = '\0';
-                    }
-                }
-            }
-        }
-
-        if (strncmp(p, "release", 7) == 0 && p[7] == ' ') {
-            const char *eq = p + 8;
-            while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
-            if (*eq == '=') {
-                eq++;
-                while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
-                if (current) current->release = atoi(eq);
-            }
-        }
-
-        if (strncmp(p, "sha256", 6) == 0 && p[6] == ' ') {
-            const char *eq = p + 7;
-            while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
-            if (*eq == '=') {
-                eq++;
-                while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
-                if (*eq == '"' || *eq == '\'') {
-                    char quote = *eq++;
-                    const char *end = strchr(eq, quote);
-                    if (end && current) {
-                        size_t vlen = (size_t)(end - eq);
-                        free(current->sha256);
-                        current->sha256 = mem_alloc(vlen + 1);
-                        memcpy(current->sha256, eq, vlen);
-                        current->sha256[vlen] = '\0';
-                    }
-                }
-            }
-        }
-
+        char *line = p;
         while (*p && *p != '\n') p++;
+        char saved = *p;
+        *p = '\0';
+        while (*line == ' ' || *line == '\t') line++;
+        if (line[0] == '[' && line[1] == '[') {
+            char *close = strstr(line + 2, "]]" );
+            if (!close) goto parse_error;
+            *close = '\0';
+            const char *name_start = line + 2;
+            while (*name_start == ' ' || *name_start == '\t') name_start++;
+            char *name = NULL;
+            if (*name_start == '"' || *name_start == '\'') {
+                char temp[4096];
+                if (snprintf(temp, sizeof(temp), "v=%s", name_start) >= (int)sizeof(temp))
+                    goto parse_error;
+                name = toml_get_string(temp, "v");
+            } else name = mem_strdup(name_start);
+            if (!name || !*name) { free(name); goto parse_error; }
+            if (parsed.count == capacity) {
+                int new_capacity = capacity * 2;
+                repo_pkg_t *tmp = mem_realloc(parsed.packages,
+                    (size_t)new_capacity * sizeof(*tmp));
+                if (!tmp) { free(name); goto parse_error; }
+                parsed.packages = tmp;
+                memset(parsed.packages + capacity, 0,
+                       (size_t)(new_capacity - capacity) * sizeof(*tmp));
+                capacity = new_capacity;
+            }
+            current = &parsed.packages[parsed.count++];
+            current->name = name;
+            current->version = mem_strdup("");
+            if (!current->version) goto parse_error;
+        } else if (current) {
+            char *eq = strchr(line, '=');
+            if (eq) {
+                *eq = '\0';
+                char *key_end = line + strlen(line);
+                while (key_end > line && (key_end[-1] == ' ' || key_end[-1] == '\t')) *--key_end = '\0';
+                const char *value = eq + 1;
+                while (*value == ' ' || *value == '\t') value++;
+                if (strcmp(line, "version") == 0 || strcmp(line, "sha256") == 0) {
+                    char *decoded = NULL;
+                    char temp[4096];
+                    snprintf(temp, sizeof(temp), "v=%s", value);
+                    decoded = toml_get_string(temp, "v");
+                    if (!decoded) goto parse_error;
+                    char **field = strcmp(line, "version") == 0 ? &current->version : &current->sha256;
+                    free(*field); *field = decoded;
+                } else if (strcmp(line, "release") == 0) {
+                    char *end = NULL;
+                    errno = 0;
+                    long release = strtol(value, &end, 10);
+                    while (end && (*end == ' ' || *end == '\t' || *end == '\r')) end++;
+                    if (errno || end == value || !end || (*end && *end != '#') || release < 0 || release > 2147483647L) goto parse_error;
+                    current->release = (int)release;
+                }
+            }
+        }
+        *p = saved;
         if (*p == '\n') p++;
     }
 
     free(content);
+    repo_cleanup();
+    repo_pkgs = parsed;
     return true;
+parse_error:
+    free(content);
+    repo_free(&parsed);
+    fprintf(stderr, "Invalid repository TOML in %s\n", path);
+    return false;
 }
 
 const char *repo_url(void) {
@@ -145,15 +123,15 @@ int repo_find(const char *name) {
 }
 
 void repo_free(repo_list_t *list) {
-    (void)list;
-    for (int i = 0; i < repo_pkgs.count; i++) {
-        free(repo_pkgs.packages[i].name);
-        free(repo_pkgs.packages[i].version);
-        free(repo_pkgs.packages[i].sha256);
+    if (!list) return;
+    for (int i = 0; i < list->count; i++) {
+        free(list->packages[i].name);
+        free(list->packages[i].version);
+        free(list->packages[i].sha256);
     }
-    free(repo_pkgs.packages);
-    repo_pkgs.packages = NULL;
-    repo_pkgs.count = 0;
+    free(list->packages);
+    list->packages = NULL;
+    list->count = 0;
 }
 
 void repo_cleanup(void) {

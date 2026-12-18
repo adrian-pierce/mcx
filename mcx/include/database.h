@@ -47,11 +47,11 @@ char *db_owner(const char *path);
 
 void db_cleanup(void);
 
-void db_tx_begin(const char *operation, const char *pkg_name);
+int db_tx_begin(const char *operation, const char *pkg_name);
 
-void db_tx_record(const char *path, const char *backup_path);
+int db_tx_record(const char *path, const char *backup_path);
 
-void db_tx_commit(void);
+int db_tx_commit(void);
 
 int db_tx_rollback(void);
 

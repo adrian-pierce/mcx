@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <limits.h>
+#include <errno.h>
 #include <sys/types.h>
 #include <pwd.h>
 #include <grp.h>
@@ -121,7 +122,7 @@ static int cmd_install(int argc, char *argv[]) {
             return EXIT_FAILURE;
         }
 
-        if (pkg_do_install(argv[archive_index]) != 0) {
+        if (pkg_do_install(argv[archive_index], g_noconfirm) != 0) {
             fprintf(stderr, "Failed to install archive %s\n", argv[archive_index]);
             return EXIT_FAILURE;
         }
@@ -134,9 +135,11 @@ static int cmd_install(int argc, char *argv[]) {
 
     for (int i = 1; i < argc; i++) {
         if (argv[i][0] != '-') {
-            if (pkg_count < 64) {
-                pkg_names[pkg_count++] = argv[i];
+            if (pkg_count == 64) {
+                ui_error("Too many package names (maximum 64)");
+                return EXIT_FAILURE;
             }
+            pkg_names[pkg_count++] = argv[i];
         }
     }
 
@@ -158,13 +161,16 @@ static int cmd_install(int argc, char *argv[]) {
 }
 
 static int cmd_remove(int argc, char *argv[]) {
-    if (argc < 2) {
+    int package_index = -1;
+    for (int i = 1; i < argc; i++)
+        if (argv[i][0] != '-') { package_index = i; break; }
+    if (package_index < 0) {
         fprintf(stderr, "Error: missing package name\n");
         print_help(argv[0]);
         return EXIT_FAILURE;
     }
 
-    if (mcx_remove(argv[1], g_noconfirm) != 0) {
+    if (mcx_remove(argv[package_index], g_noconfirm) != 0) {
         return EXIT_FAILURE;
     }
 
@@ -172,13 +178,16 @@ static int cmd_remove(int argc, char *argv[]) {
 }
 
 static int cmd_query(int argc, char *argv[]) {
-    if (argc < 2) {
+    int index = -1;
+    for (int i = 1; i < argc; i++)
+        if (argv[i][0] != '-') { index = i; break; }
+    if (index < 0) {
         fprintf(stderr, "Error: missing package name\n");
         print_help(argv[0]);
         return EXIT_FAILURE;
     }
 
-    if (mcx_query(argv[1]) != 0) {
+    if (mcx_query(argv[index]) != 0) {
         return EXIT_FAILURE;
     }
 
@@ -186,13 +195,16 @@ static int cmd_query(int argc, char *argv[]) {
 }
 
 static int cmd_files(int argc, char *argv[]) {
-    if (argc < 2) {
+    int index = -1;
+    for (int i = 1; i < argc; i++)
+        if (argv[i][0] != '-') { index = i; break; }
+    if (index < 0) {
         fprintf(stderr, "Error: missing package name\n");
         print_help(argv[0]);
         return EXIT_FAILURE;
     }
 
-    if (mcx_files(argv[1]) != 0) {
+    if (mcx_files(argv[index]) != 0) {
         return EXIT_FAILURE;
     }
 
@@ -200,13 +212,16 @@ static int cmd_files(int argc, char *argv[]) {
 }
 
 static int cmd_owns(int argc, char *argv[]) {
-    if (argc < 2) {
+    int index = -1;
+    for (int i = 1; i < argc; i++)
+        if (argv[i][0] != '-') { index = i; break; }
+    if (index < 0) {
         fprintf(stderr, "Error: missing file path\n");
         print_help(argv[0]);
         return EXIT_FAILURE;
     }
 
-    if (mcx_owns(argv[1]) != 0) {
+    if (mcx_owns(argv[index]) != 0) {
         return EXIT_FAILURE;
     }
 
@@ -267,13 +282,16 @@ static int cmd_packages(int argc, char *argv[]) {
 }
 
 static int cmd_search(int argc, char *argv[]) {
-    if (argc < 2) {
+    int index = -1;
+    for (int i = 1; i < argc; i++)
+        if (argv[i][0] != '-') { index = i; break; }
+    if (index < 0) {
         fprintf(stderr, "Error: missing package name\n");
         print_help(argv[0]);
         return EXIT_FAILURE;
     }
 
-    if (mcx_search(argv[1]) != 0) {
+    if (mcx_search(argv[index]) != 0) {
         return EXIT_FAILURE;
     }
 
@@ -284,7 +302,7 @@ static int cmd_update(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 
-    if (mcx_update() != 0) {
+    if (mcx_update(g_noconfirm) != 0) {
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
@@ -349,7 +367,7 @@ static int ensure_repository_toml(void) {
     ui_download_start("Downloading repository index");
 
     if (download_file(
-            "https://raw.githubusercontent.com/adrian-pierce/mcx/main/repository.toml",
+            cfg_repo_index_url(),
             g_repo_path) != 0) {
         ui_download_stop();
         ui_warning("failed to download repository index (continuing without it)");
@@ -367,7 +385,10 @@ int main(int argc, char *argv[]) {
     int cmd_index = -1;
     for (int i = 1; i < argc; i++) {
         if (strncmp(argv[i], "-ROOT=", 6) == 0) {
-            cfg_set_root(argv[i] + 6);
+            if (cfg_set_root(argv[i] + 6) < 0) {
+                fprintf(stderr, "Error: invalid -ROOT value: %s\n", strerror(errno));
+                return EXIT_FAILURE;
+            }
         } else if (strcmp(argv[i], "--allow-hooks") == 0) {
             set_allow_hooks(1);
         } else if (strcmp(argv[i], "--no-hooks") == 0) {
@@ -407,11 +428,6 @@ int main(int argc, char *argv[]) {
 
     const char *root = cfg_root();
 
-    if (cfg_load_repo_config(root) < 0) {
-        ui_error("Failed to load repository configuration");
-        return EXIT_FAILURE;
-    }
-
     if (drop_user) {
         struct passwd *pw = getpwnam(drop_user);
         if (!pw) {
@@ -446,6 +462,19 @@ int main(int argc, char *argv[]) {
 
     if (db_init(root) < 0) {
         fprintf(stderr, "Failed to initialize package database\n");
+        return EXIT_FAILURE;
+    }
+
+    char root_abs[PATH_MAX];
+    if (!realpath(root, root_abs) || cfg_set_root(root_abs) < 0) {
+        fprintf(stderr, "Failed to resolve install root: %s\n", strerror(errno));
+        db_cleanup();
+        return EXIT_FAILURE;
+    }
+    root = cfg_root();
+    db_cleanup();
+    if (db_init(root) < 0) {
+        fprintf(stderr, "Failed to initialize package database at %s\n", root);
         return EXIT_FAILURE;
     }
 

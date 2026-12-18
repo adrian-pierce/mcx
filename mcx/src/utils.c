@@ -181,7 +181,11 @@ const char *cfg_root(void) {
     return install_root;
 }
 
-void cfg_set_root(const char *root) {
+int cfg_set_root(const char *root) {
+    if (!root || root[0] == '\0' || strlen(root) >= sizeof(install_root)) {
+        errno = root && root[0] ? ENAMETOOLONG : EINVAL;
+        return -1;
+    }
     strncpy(install_root, root, sizeof(install_root) - 1);
     install_root[sizeof(install_root) - 1] = '\0';
 
@@ -191,6 +195,7 @@ void cfg_set_root(const char *root) {
     }
 
     cache_dir[0] = '\0';
+    return 0;
 }
 
 const char *cfg_cache_dir(void) {
@@ -211,80 +216,12 @@ void set_allow_hooks(int allowed) {
     allow_hooks = allowed ? 1 : 0;
 }
 
-static char repo_url_override[1024] = "";
-
-static char *config_get_string(const char *content, const char *key) {
-    const char *p = content;
-    size_t keylen = strlen(key);
-
-    while (*p) {
-        while (*p && *p != '\n' && (*p == ' ' || *p == '\t')) p++;
-
-        if (strncmp(p, key, keylen) == 0 && p[keylen] == ' ') {
-            const char *eq = p + keylen + 1;
-            while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
-            if (*eq == '=') {
-                eq++;
-                while (*eq && (*eq == ' ' || *eq == '\t')) eq++;
-                if (*eq == '"' || *eq == '\'') {
-                    char quote = *eq++;
-                    const char *end = strchr(eq, quote);
-                    if (end) {
-                        size_t vlen = (size_t)(end - eq);
-                        char *val = mem_alloc(vlen + 1);
-                        memcpy(val, eq, vlen);
-                        val[vlen] = '\0';
-                        return val;
-                    }
-                }
-            }
-        }
-
-        while (*p && *p != '\n') p++;
-        if (*p == '\n') p++;
-    }
-
-    return NULL;
-}
-
-int cfg_load_repo_config(const char *root) {
-    char config_path[PATH_MAX];
-    snprintf(config_path, sizeof(config_path), "%s/etc/mcx.conf", root);
-
-    char *content = fs_read_file(config_path);
-    if (!content) {
-
-        return 0;
-    }
-
-    char *url = config_get_string(content, "repo_url");
-    free(content);
-
-    if (!url) {
-        return 0;
-    }
-
-    if (strncmp(url, "https://", 8) != 0) {
-        fprintf(stderr, "Error: repo URL must use https://, got: %s\n", url);
-        free(url);
-        return -1;
-    }
-
-    cfg_set_repo_url(url);
-    free(url);
-    return 0;
-}
-
 const char *cfg_repo_url(void) {
-    if (repo_url_override[0] != '\0') {
-        return repo_url_override;
-    }
-    return "https://github.com/adrian-pierce/mcxPackages";
+    return "https://github.com/adrian-pierce/mcx";
 }
 
-void cfg_set_repo_url(const char *url) {
-    strncpy(repo_url_override, url, sizeof(repo_url_override) - 1);
-    repo_url_override[sizeof(repo_url_override) - 1] = '\0';
+const char *cfg_repo_index_url(void) {
+    return "https://raw.githubusercontent.com/adrian-pierce/mcx/main/repository.toml";
 }
 
 int exec_run(char *const argv[]) {

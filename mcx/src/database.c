@@ -3,6 +3,7 @@
 #include "database.h"
 #include "utils.h"
 #include "fs.h"
+#include "package/internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,7 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <limits.h>
+#include <errno.h>
 
 static char db_dir_path[PATH_MAX] = "";
 
@@ -112,7 +114,10 @@ int db_install_record(const char *name, const char *version, int release,
     }
 
     content[len] = '\0';
-    fs_write_file(pkg_path, content);
+    if (fs_write_file(pkg_path, content) < 0) {
+        free(content);
+        return -1;
+    }
     free(content);
 
     char files_path[PATH_MAX];
@@ -138,7 +143,11 @@ int db_install_record(const char *name, const char *version, int release,
         }
     }
     manifest[len] = '\0';
-    fs_write_file(files_path, manifest);
+    if (fs_write_file(files_path, manifest) < 0) {
+        unlink(pkg_path);
+        free(manifest);
+        return -1;
+    }
     free(manifest);
 
     return 0;
@@ -147,11 +156,11 @@ int db_install_record(const char *name, const char *version, int release,
 int db_remove_record(const char *name) {
     char pkg_path[PATH_MAX];
     db_pkg_path(pkg_path, sizeof(pkg_path), name);
-    unlink(pkg_path);
+    if (unlink(pkg_path) < 0 && errno != ENOENT) return -1;
 
     char files_path[PATH_MAX];
     db_files_path(files_path, sizeof(files_path), name);
-    unlink(files_path);
+    if (unlink(files_path) < 0 && errno != ENOENT) return -1;
 
     return 0;
 }
@@ -549,7 +558,7 @@ static void tx_journal_path(char *buf, size_t size) {
     snprintf(buf, size, "%s/tx/journal", db_dir_path);
 }
 
-void db_tx_begin(const char *operation, const char *pkg_name) {
+int db_tx_begin(const char *operation, const char *pkg_name) {
     char journal[PATH_MAX];
     tx_journal_path(journal, sizeof(journal));
 
@@ -570,49 +579,47 @@ void db_tx_begin(const char *operation, const char *pkg_name) {
         if (last_was_in_progress) {
             ui_print(COLOR_YELLOW,
                 "Warning: rolling back interrupted transaction before starting new one\n");
-            db_tx_rollback();
+            if (db_tx_rollback() < 0) return -1;
         }
     }
 
     FILE *f = fopen(journal, "w");
-    if (f) {
-        fprintf(f, "operation=%s\n", operation);
-        fprintf(f, "package=%s\n", pkg_name);
-        fprintf(f, "status=in_progress\n");
-        fprintf(f, "---\n");
-        fclose(f);
-    }
+    if (!f) return -1;
+    int failed = fprintf(f, "operation=%s\npackage=%s\nstatus=in_progress\n---\n",
+                         operation, pkg_name) < 0 || fflush(f) < 0 ||
+                 fsync(fileno(f)) < 0;
+    if (fclose(f) < 0) failed = 1;
+    if (failed) return -1;
 
     char backup_dir[PATH_MAX];
     db_tx_backup_dir(backup_dir, sizeof(backup_dir), pkg_name);
-    fs_mkdir_p(backup_dir, 0755);
+    if (fs_mkdir_p(backup_dir, 0755) < 0) return -1;
+    return 0;
 }
 
-void db_tx_record(const char *path, const char *backup_path) {
+int db_tx_record(const char *path, const char *backup_path) {
     char journal[PATH_MAX];
     tx_journal_path(journal, sizeof(journal));
 
     FILE *f = fopen(journal, "a");
-    if (f) {
-        fprintf(f, "file=%s\n", path);
-        if (backup_path) {
-            fprintf(f, "backup=%s\n", backup_path);
-        } else {
-            fprintf(f, "backup=\n");
-        }
-        fclose(f);
-    }
+    if (!f) return -1;
+    int failed = fprintf(f, "file=%s\nbackup=%s\n", path,
+                         backup_path ? backup_path : "") < 0 ||
+                 fflush(f) < 0 || fsync(fileno(f)) < 0;
+    if (fclose(f) < 0) failed = 1;
+    return failed ? -1 : 0;
 }
 
-void db_tx_commit(void) {
+int db_tx_commit(void) {
     char journal[PATH_MAX];
     tx_journal_path(journal, sizeof(journal));
 
     FILE *f = fopen(journal, "a");
-    if (f) {
-        fprintf(f, "status=completed\n");
-        fclose(f);
-    }
+    if (!f) return -1;
+    int failed = fprintf(f, "status=completed\n") < 0 ||
+                 fflush(f) < 0 || fsync(fileno(f)) < 0;
+    if (fclose(f) < 0) failed = 1;
+    return failed ? -1 : 0;
 }
 
 static int db_tx_rollback_internal(int force);
@@ -677,51 +684,111 @@ static int db_tx_rollback_internal(int force) {
         "Rolling back transaction: %s for package %s\n",
         journal_operation, journal_package);
 
-    rewind(f);
+    fclose(f);
+    char *journal_content = fs_read_file(journal);
+    if (!journal_content) return -1;
+    size_t line_count = 1;
+    for (const char *p = journal_content; *p; p++)
+        if (*p == '\n') line_count++;
+    char **lines = mem_alloc(line_count * sizeof(*lines));
+    if (!lines) { free(journal_content); return -1; }
+    size_t nlines = 0;
+    char *cursor = journal_content;
+    while (cursor && *cursor) {
+        lines[nlines++] = cursor;
+        char *newline = strchr(cursor, '\n');
+        if (!newline) break;
+        *newline = '\0';
+        cursor = newline + 1;
+    }
 
-    char current_file[PATH_MAX] = "";
-    char current_backup[PATH_MAX] = "";
-
-    while (fgets(line, sizeof(line), f)) {
-        size_t llen = strlen(line);
-        while (llen > 0 && (line[llen - 1] == '\n' || line[llen - 1] == '\r')) {
-            line[--llen] = '\0';
+    typedef struct {
+        char file[PATH_MAX];
+        char backup[PATH_MAX];
+    } rollback_entry_t;
+    rollback_entry_t *entries = mem_alloc(line_count * sizeof(*entries));
+    if (!entries) {
+        free(lines);
+        free(journal_content);
+        return -1;
+    }
+    size_t entry_count = 0;
+    char pending_file[PATH_MAX] = "";
+    int malformed = 0;
+    for (size_t i = 0; i < nlines; i++) {
+        if (strncmp(lines[i], "file=", 5) == 0) {
+            if (pending_file[0]) malformed = 1;
+            snprintf(pending_file, sizeof(pending_file), "%s", lines[i] + 5);
+        } else if (strncmp(lines[i], "backup=", 7) == 0) {
+            if (!pending_file[0]) {
+                malformed = 1;
+                continue;
+            }
+            snprintf(entries[entry_count].file,
+                     sizeof(entries[entry_count].file), "%s", pending_file);
+            snprintf(entries[entry_count].backup,
+                     sizeof(entries[entry_count].backup), "%s", lines[i] + 7);
+            entry_count++;
+            pending_file[0] = '\0';
         }
+    }
+    if (pending_file[0]) malformed = 1;
 
-        if (strncmp(line, "file=", 5) == 0) {
-            strncpy(current_file, line + 5, sizeof(current_file) - 1);
-            current_file[sizeof(current_file) - 1] = '\0';
-            current_backup[0] = '\0';
-        } else if (strncmp(line, "backup=", 7) == 0) {
-            strncpy(current_backup, line + 7, sizeof(current_backup) - 1);
-            current_backup[sizeof(current_backup) - 1] = '\0';
-
-            if (current_backup[0] != '\0' && fs_file_exists(current_backup)) {
-                if (fs_copy_file(current_backup, current_file) < 0) {
-                    ui_print(COLOR_RED, "Failed to restore %s from backup\n", current_file);
-                } else {
-                    ui_print(COLOR_GREEN, "Restored %s\n", current_file);
-                }
+    int reverse = strcmp(journal_operation, "install") == 0;
+    int rollback_failed = 0;
+    if (malformed) rollback_failed = 1;
+    for (size_t step = 0; step < entry_count; step++) {
+        size_t i = reverse ? entry_count - step - 1 : step;
+        const char *current_file = entries[i].file;
+        const char *current_backup = entries[i].backup;
+        if (strncmp(current_backup, "@dir:", 5) == 0) {
+            mode_t mode = (mode_t)strtoul(current_backup + 5, NULL, 8);
+            if (fs_root_mkdir(current_file, mode & 07777) < 0) {
+                ui_print(COLOR_RED, "Failed to recreate directory %s\n", current_file);
+                rollback_failed = 1;
+            }
+        } else if (current_backup[0]) {
+            if (fs_root_copy_entry(current_backup, current_file) < 0) {
+                ui_print(COLOR_RED, "Failed to restore %s from backup\n", current_file);
+                rollback_failed = 1;
             } else {
-                if (fs_file_exists(current_file)) {
-                    if (unlink(current_file) < 0) {
-                        ui_print(COLOR_RED, "Failed to remove %s during rollback\n", current_file);
-                    } else {
-                        ui_print(COLOR_GREEN, "Removed %s\n", current_file);
-                    }
-                }
+                ui_print(COLOR_GREEN, "Restored %s\n", current_file);
+            }
+        } else if (reverse) {
+            struct stat existing;
+            int remove_result;
+            int stat_result = pkg_root_stat(cfg_root(), current_file, &existing, 1);
+            if (stat_result < 0 && errno == ENOENT) {
+                remove_result = 0;
+            } else if (stat_result < 0) {
+                remove_result = -1;
+            } else if (S_ISDIR(existing.st_mode)) {
+                remove_result = fs_root_remove(current_file, 1);
+            } else {
+                remove_result = fs_root_remove(current_file, 0);
+            }
+            if (remove_result < 0 && errno != ENOENT) {
+                ui_print(COLOR_RED, "Failed to remove %s during rollback\n", current_file);
+                rollback_failed = 1;
+            } else {
+                ui_print(COLOR_GREEN, "Removed %s\n", current_file);
             }
         }
     }
-
-    fclose(f);
-
-    f = fopen(journal, "a");
-    if (f) {
-        fprintf(f, "status=rolled_back\n");
-        fclose(f);
+    free(entries);
+    free(lines);
+    free(journal_content);
+    if (rollback_failed) {
+        ui_print(COLOR_RED, "Rollback incomplete; journal remains in progress.\n");
+        return -1;
     }
 
+    f = fopen(journal, "a");
+    if (!f) return -1;
+    int write_failed = fprintf(f, "status=rolled_back\n") < 0 ||
+                       fflush(f) < 0 || fsync(fileno(f)) < 0;
+    if (fclose(f) < 0) write_failed = 1;
+    if (write_failed) return -1;
     ui_print(COLOR_GREEN, "Rollback complete.\n");
     return 0;
 }

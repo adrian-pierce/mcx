@@ -23,14 +23,14 @@ FIRMWARE_COMMIT="1dbd188c9fe73f17fb5666b0bcdfddd41379686d"
 
 cd "$SRCDIR"
 git init linux-firmware
-cd linux-firmware
+cd "linux-firmware"
 git remote add origin https://gitlab.com/kernel-firmware/linux-firmware.git
 git fetch --depth 1 origin "$FIRMWARE_COMMIT"
 git checkout FETCH_HEAD
 
 VER=$(git log -1 --format=%cd --date=format:%Y%m%d)
 
-rm -rf .git
+rm -rf ".git"
 make install DESTDIR="$PKGDIR"
 
 cat > "$PKGDIR/metadata.toml" <<EOF
