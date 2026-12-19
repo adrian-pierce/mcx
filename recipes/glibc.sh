@@ -23,7 +23,7 @@ cd "$SRCDIR"
 curl -LfsS -o "glibc-2.44.tar.xz" "https://ftp.gnu.org/gnu/glibc/glibc-2.44.tar.xz"
 echo "37f600f2bef3c5e8300147059568b2a2e40a7ad6ccc65ce942556d49429cc667  glibc-2.44.tar.xz" | sha256sum -c -
 
-tar -xf "glibc-2.44.tar.xz"
+tar --no-same-owner -xf "glibc-2.44.tar.xz"
 cd "glibc-2.44"
 
 mkdir "build"
@@ -46,7 +46,7 @@ name = "glibc"
 version = "2.44"
 release = 1
 description = "The GNU C Library"
-license = "LGPL-2.1-or-later"
+license = "GPL-2.0-or-later LGPL-2.1-or-later"
 dependencies = []
 conflicts = []
 

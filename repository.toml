@@ -22,3 +22,13 @@ sha256 = "d3bcf15508468b3188513089fb998e6269e759ef600e259dd8d9f0db4645188d"
 version = "1.36.1"
 release = 1
 sha256 = "d6980ec80dea7e5e2bdbc6216dfbd3b0cb9fa41c78e234f5d201d771a362d8a8"
+
+[[ncurses]]
+version = "6.6"
+release = 1
+sha256 = "4d4db14e2e487d2a4831369b6cdcefee0faebffc1e30d3bb76c4a7a9bf97cb7e"
+
+[[bash]]
+version = "5.3.20"
+release = 1
+sha256 = "7cd7ae76f7ed49d8a9f3a58baefc78243b456692381cfb914057695237e3155a"

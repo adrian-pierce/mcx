@@ -20,11 +20,10 @@ if [ "$NOCONFIRM" != "1" ]; then
 fi
 
 cd "$SRCDIR"
-
 curl -LfsS -o linux.tar.xz https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.8.tar.xz
 echo "92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec  linux.tar.xz" | sha256sum -c -
 
-tar -xf linux.tar.xz
+tar --no-same-owner -xf linux.tar.xz
 cd "linux-7.3.8"
 
 curl -LfsS -o .config https://raw.githubusercontent.com/adrian-pierce/mcx/main/configs/linux_config.x86_64

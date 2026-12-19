@@ -20,11 +20,10 @@ if [ "$NOCONFIRM" != "1" ]; then
 fi
 
 cd "$SRCDIR"
-
 curl -LfsS -o "runit-2.3.1.tar.gz" "https://smarden.org/runit/runit-2.3.1.tar.gz"
 echo "634f23c8c4d1d440043be0fe928ddf904626289e97bfe7c5826e93aaf2cc6fe9  runit-2.3.1.tar.gz" | sha256sum -c -
 
-tar -xf "runit-2.3.1.tar.gz"
+tar --no-same-owner -xf "runit-2.3.1.tar.gz"
 cd "admin/runit-2.3.1"
 
 printf '%s\n' 'gcc -O3 -Wall -D_GNU_SOURCE' > src/conf-cc

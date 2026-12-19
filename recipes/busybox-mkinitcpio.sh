@@ -22,7 +22,7 @@ fi
 cd "$SRCDIR"
 curl -LfsS -o "busybox-1.36.1.tar.bz2" "https://busybox.net/downloads/busybox-1.36.1.tar.bz2"
 echo "b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314  busybox-1.36.1.tar.bz2" | sha256sum -c -
-tar -xf "busybox-1.36.1.tar.bz2"
+tar --no-same-owner -xf "busybox-1.36.1.tar.bz2"
 
 cd "busybox-1.36.1"
 make defconfig

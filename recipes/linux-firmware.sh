@@ -38,7 +38,7 @@ name = "linux-firmware"
 version = "${VER}"
 release = 1
 description = "Linux kernel firmware files"
-license = "LicenseRef-WHENCE"
+license = "CC0-1.0"
 dependencies = []
 conflicts = []
 EOF
